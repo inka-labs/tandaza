@@ -345,5 +345,5 @@ def test_every_permission_is_described_for_the_role_editor(company: Company) -> 
     listed = company.sign_in().get("/roles/permissions")
     assert {p["code"] for p in listed} == {p.value for p in Permission} == {p.value for p in DESCRIPTIONS}
     confirm = next(p for p in listed if p["code"] == "payments.confirm")
-    assert confirm["group"] == "Collections" and confirm["requires"] == "payments.view_all"
+    assert confirm["group"] == "Collections" and confirm["requires"] == ["payments.view_all"]
     assert all(p["label"] and p["description"].endswith(".") for p in listed)

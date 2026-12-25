@@ -177,7 +177,7 @@ def test_lists_show_names_beside_ids(world: World) -> None:
         "name": "Westlands",
         "region": {"id": region["id"], "name": "Nairobi"},
     }
-    assert listed_route["assigned_user"] == {"id": rep_id, "full_name": "Wanjiru Rep"}
+    assert listed_route["assigned_user"] == {"id": rep_id, "full_name": "Wanjiru Rep", "is_active": True}
 
     customer = admin.get("/customers")["items"][0]
     assert customer["route"] == {"id": route["id"], "name": "Parklands"}

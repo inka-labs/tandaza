@@ -79,6 +79,10 @@ class RoleRead(ReadSchema):
     id: UUID
     name: str
     permissions: list[Permission]
+    assignable: bool = Field(
+        description="The signed-in person's role holds everything in this one, so they may give it"
+    )
+    users: int = Field(description="How many users hold this role, active or not")
 
 
 class RoleCreate(Schema):
@@ -98,7 +102,7 @@ class PermissionInfo(ReadSchema):
     group: str
     label: str
     description: str
-    requires: Permission | None = Field(description="Another permission this one is useless without")
+    requires: list[Permission] = Field(description="Other permissions this one is useless without")
 
 
 class UserRead(ReadSchema):
@@ -108,6 +112,16 @@ class UserRead(ReadSchema):
     phone: str | None
     role_id: UUID
     role: RoleRef
+    is_active: bool
+    editable: bool = Field(description="The signed-in person may change this user")
+
+
+class Person(ReadSchema):
+    """A colleague's name, for pickers and filters. Never carries contact details."""
+
+    id: UUID
+    full_name: str
+    role: str = Field(description="The name of the person's role")
     is_active: bool
 
 
@@ -125,6 +139,11 @@ class UserUpdate(Schema):
     password: Password | None = None
     role_id: UUID | None = None
     is_active: bool | None = None
+
+
+class MeUpdate(Schema):
+    full_name: Name | None = None
+    phone: Phone | None = None
 
 
 class Me(ReadSchema):

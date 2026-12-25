@@ -45,7 +45,7 @@ _MENU: list[tuple[str, str, list[_Item]]] = [
             _Item("stock_balances", "Stock on hand", "/inventory/balances", P.INVENTORY_VIEW),
             _Item("stock_movement", "Stock movement", "/inventory/movement", P.INVENTORY_VIEW),
             _Item("stock_statement", "Stock statement", "/inventory/entries", P.INVENTORY_VIEW),
-            _Item("warehouses", "Warehouses and vans", "/inventory/warehouses", P.INVENTORY_MANAGE),
+            _Item("warehouses", "Warehouses and vans", "/inventory/warehouses", P.INVENTORY_VIEW),
         ],
     ),
     (
@@ -66,7 +66,7 @@ _MENU: list[tuple[str, str, list[_Item]]] = [
         "Settings",
         [
             _Item("users", "Users", "/settings/users", P.USERS_VIEW),
-            _Item("roles", "Roles", "/settings/roles", P.ROLES_MANAGE),
+            _Item("roles", "Roles", "/settings/roles", P.USERS_VIEW),
         ],
     ),
 ]
