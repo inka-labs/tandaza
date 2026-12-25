@@ -7,6 +7,7 @@ from pydantic import Field, model_validator
 from tandaza.core.schemas import (
     HappenedAt,
     MoneyOut,
+    Page,
     PercentOut,
     PositiveQuantity,
     QuantityOut,
@@ -63,6 +64,10 @@ class OrderCreate(OrderDraft):
         default=None, description="When the sale happened. Defaults to now."
     )
     confirm: bool = Field(default=False, description="Confirm in the same request, as a van sale does.")
+    rep_id: UUID | None = Field(
+        default=None,
+        description="Who the sale is credited to. Defaults to whoever is signed in.",
+    )
 
 
 class OrderLineRead(ReadSchema):
@@ -89,18 +94,48 @@ class OrderSummary(ReadSchema):
     warehouse: WarehouseRef
     rep_id: UUID
     rep: UserRef
+    created_by: UserRef = Field(
+        description="Who keyed the order in, which may not be the rep it is credited to"
+    )
     price_list_id: UUID
+    price_list: PriceListRef
     status: OrderStatus
     ordered_at: datetime
     confirmed_at: datetime | None
+    confirmed_by: UserRef | None
+    cancelled_at: datetime | None
+    cancelled_by: UserRef | None
     subtotal: MoneyOut
     tax_total: MoneyOut
     total: MoneyOut
+    paid: MoneyOut = Field(description="What payments that are not rejected have set against the order")
+    outstanding: MoneyOut | None = Field(
+        description="Total minus paid for a confirmed order; null for a draft or a cancelled one"
+    )
     note: str | None
 
 
 class OrderRead(OrderSummary):
     lines: list[OrderLineRead]
+
+
+class OrderTotals(ReadSchema):
+    """Sums over the confirmed orders that match the filters, across every page."""
+
+    orders: int = Field(description="How many confirmed orders match the filters")
+    subtotal: MoneyOut
+    tax_total: MoneyOut
+    total: MoneyOut
+    paid: MoneyOut
+    outstanding: MoneyOut
+
+
+class OrderPage(Page[OrderSummary]):
+    totals: OrderTotals = Field(
+        description="Over the confirmed orders matching the filters, across every page, not only this "
+        "one. Drafts and cancelled orders are not in them. Without the view-all permission, over the "
+        "user's own orders only."
+    )
 
 
 # --- pricing an order before it is saved ---------------------------------------------------------------
@@ -125,6 +160,7 @@ class QuoteStock(ReadSchema):
 
     product_id: UUID
     product_name: str
+    base_unit: str = Field(description="What the quantities are counted in, e.g. Packet")
     on_hand: QuantityOut = Field(description="In the base unit")
     needed: QuantityOut = Field(description="In the base unit")
     enough: bool
@@ -153,5 +189,6 @@ class SellableItem(ReadSchema):
     factor: QuantityOut = Field(description="Base units in this pack")
     price: MoneyOut = Field(description="Per pack, excluding tax")
     tax_rate: PercentOut
+    base_unit: str = Field(description="The product's base unit, which on_hand is counted in, e.g. Packet")
     on_hand: QuantityOut = Field(description="What the warehouse holds of the product, in the base unit")
     packs_available: int = Field(description="Whole packs of this size the warehouse can supply")

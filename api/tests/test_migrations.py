@@ -30,8 +30,13 @@ def test_the_latest_migration_can_be_undone_and_redone(owner_engine: Engine) -> 
     try:
         command.downgrade(config, "-1")
         with owner_engine.connect() as connection:
-            assert connection.scalar(text("SELECT to_regclass('auth_sessions')")) is None
-            assert connection.scalar(text("SELECT to_regclass('orders')")) is not None
+            columns = connection.scalars(
+                text("SELECT column_name FROM information_schema.columns WHERE table_name = 'orders'")
+            ).all()
+            assert "created_by_id" not in columns and "cancelled_at" not in columns
+            assert "rep_id" in columns
+            # Migration 0002's tables are still there: only 0003 was undone.
+            assert connection.scalar(text("SELECT to_regclass('auth_sessions')")) is not None
     finally:
         command.upgrade(config, "head")
     assert _differences(owner_engine) == []
