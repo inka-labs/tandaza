@@ -2945,9 +2945,22 @@
       },
       "PriceRead": {
         "properties": {
-          "price": {
-            "title": "Price",
+          "factor": {
+            "description": "Base units in this pack",
+            "title": "Factor",
             "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when this pack has no price on the list yet",
+            "title": "Price"
           },
           "product_id": {
             "format": "uuid",
@@ -2978,6 +2991,7 @@
           "sku",
           "product_name",
           "unit_name",
+          "factor",
           "price"
         ],
         "title": "PriceRead",
@@ -4039,6 +4053,18 @@
             "title": "Base Unit",
             "type": "string"
           },
+          "loose": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base units left over after the whole packs",
+            "title": "Loose"
+          },
           "pack_factor": {
             "anyOf": [
               {
@@ -4089,6 +4115,18 @@
           "warehouse_name": {
             "title": "Warehouse Name",
             "type": "string"
+          },
+          "whole_packs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many whole packs of that size the quantity makes",
+            "title": "Whole Packs"
           }
         },
         "required": [
@@ -4100,7 +4138,9 @@
           "quantity",
           "base_unit",
           "pack_unit",
-          "pack_factor"
+          "pack_factor",
+          "whole_packs",
+          "loose"
         ],
         "title": "StockBalanceRead",
         "type": "object"
@@ -4615,8 +4655,20 @@
             "title": "Product Id",
             "type": "string"
           },
+          "product_unit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pack the quantity is counted in. Omit for the base unit.",
+            "title": "Product Unit Id"
+          },
           "quantity": {
-            "description": "In the product's base unit",
             "examples": [
               "24"
             ],
@@ -6728,6 +6780,7 @@
     },
     "/api/v1/catalog/price-lists/{price_list_id}/prices": {
       "get": {
+        "description": "Every pack of every product on sale, with its price on this list or null where it has none.\n`priced=false` shows only the packs still waiting for a price.",
         "operationId": "list_prices",
         "parameters": [
           {
@@ -6757,6 +6810,22 @@
               ],
               "description": "Text to search for",
               "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "priced",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Priced"
             }
           },
           {

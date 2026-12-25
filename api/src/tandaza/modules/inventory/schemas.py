@@ -93,7 +93,10 @@ class StockEntryCreate(Schema):
 
 class TransferLine(Schema):
     product_id: UUID
-    quantity: PositiveQuantity = Field(description="In the product's base unit")
+    product_unit_id: UUID | None = Field(
+        default=None, description="The pack the quantity is counted in. Omit for the base unit."
+    )
+    quantity: PositiveQuantity
 
 
 class TransferCreate(Schema):
@@ -130,6 +133,8 @@ class StockBalanceRead(ReadSchema):
     base_unit: str = Field(description="What the quantity is counted in, e.g. Packet")
     pack_unit: str | None = Field(description="The product's largest pack, e.g. Carton, if it has one")
     pack_factor: QuantityOut | None = Field(description="Base units in that pack")
+    whole_packs: int | None = Field(description="How many whole packs of that size the quantity makes")
+    loose: QuantityOut | None = Field(description="Base units left over after the whole packs")
 
 
 class StockMovementRead(ReadSchema):

@@ -57,6 +57,21 @@ def test_loading_the_van_moves_stock_without_creating_any(world: World) -> None:
         "Carton",
         "24.000",
     )
+    assert (balance["whole_packs"], balance["loose"]) == (5, "0.000")
+
+    # A van is loaded in the packs the storekeeper counts in; the server works out the base units.
+    load = {
+        "from_warehouse_id": world.store["id"],
+        "to_warehouse_id": world.van["id"],
+        "lines": [{"product_id": world.product["id"], "product_unit_id": world.carton, "quantity": "1.5"}],
+    }
+    moved = world.admin.post("/inventory/transfers", load)
+    assert sorted(e["quantity"] for e in moved["entries"]) == ["-36.000", "36.000"]
+    after = world.admin.get("/inventory/balances", warehouse_id=world.store["id"])["items"][0]
+    assert (after["quantity"], after["whole_packs"], after["loose"]) == ("84.000", 3, "12.000")
+    wrong_pack = {**load, "lines": [{**load["lines"][0], "product_unit_id": world.store["id"]}]}
+    refusal = world.admin.refused("POST", "/inventory/transfers", wrong_pack)
+    assert refusal["fields"][0]["field"] == "lines.0.product_unit_id"
 
 
 def test_stock_reports_are_views_of_one_ledger(world: World) -> None:
@@ -586,6 +601,12 @@ def test_catalog_rules(world: World, field: str) -> None:
         "Promo": True,
         "Standard": False,
     }
-    assert admin.get(f"/catalog/price-lists/{promo['id']}/prices")["total"] == 0
     listed = admin.get(f"/catalog/price-lists/{world.price_list['id']}/prices")["items"]
     assert [(p["unit_name"], p["price"]) for p in listed] == [("Packet", "110.00"), ("Carton", "2400.00")]
+    # A new list shows every pack, unpriced, ready to be given its price.
+    waiting = admin.get(f"/catalog/price-lists/{promo['id']}/prices", priced=False)["items"]
+    assert [(p["unit_name"], p["factor"], p["price"]) for p in waiting] == [
+        ("Packet", "1.000", None),
+        ("Carton", "24.000", None),
+    ]
+    assert admin.get(f"/catalog/price-lists/{promo['id']}/prices", priced=True)["total"] == 0

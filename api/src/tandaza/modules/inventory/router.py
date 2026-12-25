@@ -15,7 +15,6 @@ from tandaza.core.crud import (
     Offset,
     Search,
     crud_routes,
-    get_or_404,
     paginate,
     paginate_rows,
     search_filter,
@@ -86,6 +85,34 @@ def _largest_packs() -> Subquery:
     )
 
 
+def _in_base_units(
+    session: Session,
+    product_id: UUID,
+    product_unit_id: UUID | None,
+    quantity: Decimal,
+    line: int | None = None,
+) -> Decimal:
+    """A quantity counted in one of the product's packs, as base units. `line` is the line's position
+    when the quantity comes from a list, so a refusal can name the right row."""
+    prefix = "" if line is None else f"lines.{line}."
+    if product_unit_id is not None:
+        unit = session.get(ProductUnit, product_unit_id)
+        if unit is None or unit.product_id != product_id:
+            raise UnprocessableError(
+                "That pack does not belong to this product.",
+                code="unknown_reference",
+                field=f"{prefix}product_unit_id",
+            )
+        quantity = quantity * unit.factor
+    if abs(quantity) > MAX_QUANTITY or quantity != quantity.quantize(THOUSANDTH):
+        raise UnprocessableError(
+            "That quantity cannot be recorded: it is too large or too fine once counted in base units.",
+            code="invalid_quantity",
+            field=f"{prefix}quantity",
+        )
+    return quantity
+
+
 def _existing_entries(session: Session, reference_type: str, reference_id: UUID) -> list[StockEntry]:
     return list(
         session.scalars(
@@ -116,24 +143,13 @@ def create_stock_entry(
             response.status_code = 200
             return existing[0]
 
-    get_or_404(session, Warehouse, payload.warehouse_id)
-    get_or_404(session, Product, payload.product_id)
-    quantity = payload.quantity
-    if payload.product_unit_id is not None:
-        unit = session.get(ProductUnit, payload.product_unit_id)
-        if unit is None or unit.product_id != payload.product_id:
-            raise UnprocessableError(
-                "That pack does not belong to this product.",
-                code="unknown_reference",
-                field="product_unit_id",
-            )
-        quantity = quantity * unit.factor
-    if abs(quantity) > MAX_QUANTITY or quantity != quantity.quantize(THOUSANDTH):
+    if session.get(Warehouse, payload.warehouse_id) is None:
         raise UnprocessableError(
-            "That quantity cannot be recorded: it is too large or too fine once counted in base units.",
-            code="invalid_quantity",
-            field="quantity",
+            "That warehouse does not exist.", code="unknown_reference", field="warehouse_id"
         )
+    if session.get(Product, payload.product_id) is None:
+        raise UnprocessableError("That product does not exist.", code="unknown_reference", field="product_id")
+    quantity = _in_base_units(session, payload.product_id, payload.product_unit_id, payload.quantity)
 
     if quantity < 0:
         service.ensure_available(
@@ -175,10 +191,18 @@ def create_transfer(
                 id=payload.id, entries=[s.StockEntryRead.model_validate(e) for e in existing]
             )
 
-    get_or_404(session, Warehouse, payload.to_warehouse_id)
-    quantities = {line.product_id: line.quantity for line in payload.lines}
-    for product_id in quantities:
-        get_or_404(session, Product, product_id)
+    for field in ("from_warehouse_id", "to_warehouse_id"):
+        if session.get(Warehouse, getattr(payload, field)) is None:
+            raise UnprocessableError("That warehouse does not exist.", code="unknown_reference", field=field)
+    quantities: dict[UUID, Decimal] = {}
+    for index, line in enumerate(payload.lines):
+        if session.get(Product, line.product_id) is None:
+            raise UnprocessableError(
+                "That product does not exist.", code="unknown_reference", field=f"lines.{index}.product_id"
+            )
+        quantities[line.product_id] = _in_base_units(
+            session, line.product_id, line.product_unit_id, line.quantity, index
+        )
 
     transfer_id = payload.id or uuid.uuid7()
     entries = service.transfer(
@@ -254,6 +278,9 @@ def list_stock_balances(
             func.coalesce(base.c.base_unit, "unit").label("base_unit"),
             pack.c.pack_unit,
             pack.c.pack_factor,
+            # So a screen can say "107 cartons and 10 packets" without doing the division itself.
+            func.floor(func.greatest(quantity, 0) / pack.c.pack_factor).label("whole_packs"),
+            func.mod(func.greatest(quantity, 0), pack.c.pack_factor).label("loose"),
         )
         .join(Warehouse, Warehouse.id == StockEntry.warehouse_id)
         .join(Product, Product.id == StockEntry.product_id)

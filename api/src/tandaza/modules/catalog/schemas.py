@@ -130,7 +130,8 @@ class PriceRead(ReadSchema):
     sku: str
     product_name: str
     unit_name: str
-    price: MoneyOut
+    factor: QuantityOut = Field(description="Base units in this pack")
+    price: MoneyOut | None = Field(description="Null when this pack has no price on the list yet")
 
 
 class PriceInput(Schema):

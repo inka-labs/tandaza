@@ -169,25 +169,39 @@ def update_price_list(price_list_id: UUID, payload: s.PriceListUpdate, session: 
     operation_id="list_prices",
 )
 def list_prices(
-    price_list_id: UUID, session: TenantSession, q: Search = None, limit: Limit = 50, offset: Offset = 0
+    price_list_id: UUID,
+    session: TenantSession,
+    q: Search = None,
+    priced: bool | None = None,
+    limit: Limit = 50,
+    offset: Offset = 0,
 ) -> Any:
+    """Every pack of every product on sale, with its price on this list or null where it has none.
+    `priced=false` shows only the packs still waiting for a price."""
     get_or_404(session, PriceList, price_list_id)
     stmt = (
         select(
-            PriceListItem.product_unit_id,
+            ProductUnit.id.label("product_unit_id"),
             Product.id.label("product_id"),
             Product.sku,
             Product.name.label("product_name"),
             ProductUnit.name.label("unit_name"),
+            ProductUnit.factor,
             PriceListItem.price,
         )
-        .join(ProductUnit, ProductUnit.id == PriceListItem.product_unit_id)
         .join(Product, Product.id == ProductUnit.product_id)
-        .where(PriceListItem.price_list_id == price_list_id)
-        .order_by(Product.name, ProductUnit.factor)
+        .outerjoin(
+            PriceListItem,
+            (PriceListItem.product_unit_id == ProductUnit.id)
+            & (PriceListItem.price_list_id == price_list_id),
+        )
+        .where(Product.is_active)
+        .order_by(Product.name, ProductUnit.factor, ProductUnit.id)
     )
     if q:
         stmt = stmt.where(search_filter([Product.name, Product.sku], q))
+    if priced is not None:
+        stmt = stmt.where(PriceListItem.price.is_not(None) if priced else PriceListItem.price.is_(None))
     return paginate_rows(session, stmt, s.PriceRead, limit, offset)
 
 
