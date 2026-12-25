@@ -120,6 +120,27 @@ def seed_demo(
 
 
 @app.command()
+def seed_today() -> None:
+    """Bring the demo company's trading up to now: van loadings, sales and payments since its last sale.
+
+    Safe to run as often as you like; a second run only adds what has happened on the clock since.
+    """
+    from tandaza.seed_today import seed_today as seed
+
+    with get_sessionmaker()() as session, session.begin():
+        added = seed(session)
+    if added is None:
+        typer.secho("There is no demo company. Run `tandaza seed-demo` first.", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1)
+    if not any(added.values()):
+        typer.echo("The demo company is already up to date.")
+        return
+    typer.echo(
+        "Added to the demo company: " + ", ".join(f"{count} {what}" for what, count in added.items()) + "."
+    )
+
+
+@app.command()
 def export_openapi(path: Annotated[Path, typer.Argument(help="Where to write the schema")]) -> None:
     """Write the API's OpenAPI schema, which the web and mobile clients generate their types from."""
     from tandaza.main import app as api
