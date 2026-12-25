@@ -11,24 +11,68 @@ Email = Annotated[EmailStr, AfterValidator(str.lower)]
 # Length is the only rule: long passphrases beat composition rules.
 Password = Annotated[str, Field(min_length=10, max_length=128)]
 Phone = Annotated[str, Field(min_length=7, max_length=30, pattern=r"^\+?[0-9 ()-]+$")]
+RoleName = Annotated[str, Field(min_length=1, max_length=100)]
+
+
+# --- small views of a record, embedded in other records so a list can show a name beside an id --------
+
+
+class RoleRef(ReadSchema):
+    id: UUID
+    name: str
+
+
+class UserRef(ReadSchema):
+    id: UUID
+    full_name: str
+
+
+# --- signing in ---------------------------------------------------------------------------------------
 
 
 class LoginRequest(Schema):
     tenant: TenantSlug = Field(description="The company's short name, e.g. 'demo'")
     email: Email
     password: str = Field(min_length=1, max_length=128)
+    keep: Literal["cookie", "body"] = Field(
+        default="cookie",
+        description=(
+            "Where the refresh token goes. 'cookie' (browsers): an http-only cookie that scripts cannot "
+            "read. 'body' (phone apps): returned once in the response, to keep in the device's secure "
+            "storage."
+        ),
+    )
 
 
 class TokenResponse(ReadSchema):
     access_token: str
     token_type: Literal["bearer"] = "bearer"  # noqa: S105  (the scheme's name, not a secret)
-    expires_in: int = Field(description="Seconds until the token expires")
+    expires_in: int = Field(description="Seconds until the access token expires")
+    refresh_token: str | None = Field(
+        default=None, description="Present only when the token is kept in the body"
+    )
+
+
+class RefreshRequest(Schema):
+    refresh_token: str | None = Field(
+        default=None, max_length=300, description="Leave out in a browser: the cookie is used."
+    )
+
+
+class ChangePasswordRequest(Schema):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: Password
 
 
 class TenantRead(ReadSchema):
     id: UUID
     slug: str
     name: str
+    timezone: str = Field(description="IANA name; days in filters and reports follow it")
+    currency: str = Field(description="ISO 4217 code of the company's one currency")
+
+
+# --- roles and users ----------------------------------------------------------------------------------
 
 
 class RoleRead(ReadSchema):
@@ -38,13 +82,23 @@ class RoleRead(ReadSchema):
 
 
 class RoleCreate(Schema):
-    name: Name
+    name: RoleName
     permissions: set[Permission]
 
 
 class RoleUpdate(Schema):
-    name: Name | None = None
+    name: RoleName | None = None
     permissions: set[Permission] | None = None
+
+
+class PermissionInfo(ReadSchema):
+    """One permission, described for the screen where a role is edited."""
+
+    code: Permission
+    group: str
+    label: str
+    description: str
+    requires: Permission | None = Field(description="Another permission this one is useless without")
 
 
 class UserRead(ReadSchema):
@@ -53,6 +107,7 @@ class UserRead(ReadSchema):
     full_name: str
     phone: str | None
     role_id: UUID
+    role: RoleRef
     is_active: bool
 
 

@@ -26,7 +26,7 @@ def test_every_tenant_table_has_forced_row_level_security(owner_engine: Engine) 
             )
         )
     expected = set(tenant_table_names())
-    assert len(expected) >= 20
+    assert len(expected) >= 21 and "auth_sessions" in expected
     assert expected - secured == set(), "tenant tables without forced row-level security"
 
 
@@ -105,6 +105,10 @@ def test_ledgers_cannot_be_rewritten_by_the_api_role(company: Company) -> None:
         "UPDATE account_entries SET amount = 1",
         "DELETE FROM account_entries",
         "TRUNCATE orders",
+        # Companies are created and read, never changed or removed, by the API's role.
+        "UPDATE tenants SET name = 'Taken over'",
+        "DELETE FROM tenants",
+        "SELECT * FROM alembic_version",
     ):
         with (
             get_sessionmaker()() as session,

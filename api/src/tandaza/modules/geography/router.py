@@ -1,4 +1,5 @@
 from fastapi import APIRouter
+from sqlalchemy.orm import selectinload
 
 from tandaza.core.crud import crud_routes
 from tandaza.core.permissions import Permission
@@ -7,7 +8,6 @@ from tandaza.modules.geography.models import Region, Route, Territory
 
 router = APIRouter(prefix="/geography", tags=["geography"])
 
-_access = {"view": Permission.GEOGRAPHY_VIEW, "manage": Permission.GEOGRAPHY_MANAGE}
 
 crud_routes(
     router,
@@ -21,7 +21,8 @@ crud_routes(
     search=[Region.name],
     order_by=Region.name,
     filters=[Region.is_active],
-    **_access,
+    view=Permission.GEOGRAPHY_VIEW,
+    manage=Permission.GEOGRAPHY_MANAGE,
 )
 crud_routes(
     router,
@@ -35,7 +36,9 @@ crud_routes(
     search=[Territory.name],
     order_by=Territory.name,
     filters=[Territory.region_id, Territory.is_active],
-    **_access,
+    load=[selectinload(Territory.region)],
+    view=Permission.GEOGRAPHY_VIEW,
+    manage=Permission.GEOGRAPHY_MANAGE,
 )
 crud_routes(
     router,
@@ -49,5 +52,7 @@ crud_routes(
     search=[Route.name],
     order_by=Route.name,
     filters=[Route.territory_id, Route.assigned_user_id, Route.is_active],
-    **_access,
+    load=[selectinload(Route.territory).selectinload(Territory.region), selectinload(Route.assigned_user)],
+    view=Permission.GEOGRAPHY_VIEW,
+    manage=Permission.GEOGRAPHY_MANAGE,
 )

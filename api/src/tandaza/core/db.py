@@ -45,3 +45,12 @@ def get_session() -> Iterator[Session]:
     """
     with get_sessionmaker()() as session, session.begin():
         yield session
+
+
+def lock_on(session: Session, name: str) -> None:
+    """Hold a named lock until the transaction ends. Requests that take the same name run one at a time.
+
+    Used where a retried upload carries a client-made id: without it, two copies arriving together
+    both find nothing stored yet and one of them fails instead of being told "already done".
+    """
+    session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:name, 0))"), {"name": name})

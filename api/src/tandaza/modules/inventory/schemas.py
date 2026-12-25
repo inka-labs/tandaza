@@ -2,12 +2,30 @@ from datetime import datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field, model_validator
+from pydantic import Field, model_validator
 
-from tandaza.core.schemas import Code, Name, PositiveQuantity, QuantityOut, ReadSchema, Schema, SignedQuantity
+from tandaza.core.schemas import (
+    Code,
+    HappenedAt,
+    Name,
+    PositiveQuantity,
+    QuantityOut,
+    ReadSchema,
+    Schema,
+    SignedQuantity,
+)
+from tandaza.modules.catalog.schemas import ProductRef
 from tandaza.modules.inventory.models import StockEntryType, WarehouseKind
+from tandaza.modules.org.schemas import UserRef
 
 Note = Annotated[str, Field(max_length=500)]
+
+
+class WarehouseRef(ReadSchema):
+    id: UUID
+    code: str
+    name: str
+    kind: WarehouseKind
 
 
 class WarehouseRead(ReadSchema):
@@ -16,6 +34,7 @@ class WarehouseRead(ReadSchema):
     name: str
     kind: WarehouseKind
     assigned_user_id: UUID | None
+    assigned_user: UserRef | None
     is_active: bool
 
 
@@ -36,14 +55,17 @@ class WarehouseUpdate(Schema):
 class StockEntryRead(ReadSchema):
     id: UUID
     warehouse_id: UUID
+    warehouse: WarehouseRef
     product_id: UUID
-    quantity: QuantityOut
+    product: ProductRef
+    quantity: QuantityOut = Field(description="In the product's base unit. Positive in, negative out.")
     entry_type: StockEntryType
-    reference_type: str | None
-    reference_id: UUID | None
+    reference_type: str = Field(description="What caused it: order, transfer or manual")
+    reference_id: UUID
     note: str | None
     occurred_at: datetime
-    created_by: UUID
+    created_by_id: UUID
+    created_by: UserRef
 
 
 class StockEntryCreate(Schema):
@@ -58,7 +80,7 @@ class StockEntryCreate(Schema):
     quantity: SignedQuantity = Field(description="Positive adds stock. Only an adjustment may be negative.")
     entry_type: Literal[StockEntryType.OPENING, StockEntryType.RECEIPT, StockEntryType.ADJUSTMENT]
     note: Note | None = None
-    occurred_at: AwareDatetime | None = None
+    occurred_at: HappenedAt | None = None
 
     @model_validator(mode="after")
     def sign_matches_type(self) -> Self:
@@ -104,7 +126,10 @@ class StockBalanceRead(ReadSchema):
     product_id: UUID
     sku: str
     product_name: str
-    quantity: QuantityOut
+    quantity: QuantityOut = Field(description="On hand, in the base unit")
+    base_unit: str = Field(description="What the quantity is counted in, e.g. Packet")
+    pack_unit: str | None = Field(description="The product's largest pack, e.g. Carton, if it has one")
+    pack_factor: QuantityOut | None = Field(description="Base units in that pack")
 
 
 class StockMovementRead(ReadSchema):
@@ -115,6 +140,7 @@ class StockMovementRead(ReadSchema):
     product_id: UUID
     sku: str
     product_name: str
+    base_unit: str
     opening: QuantityOut
     received: QuantityOut
     issued: QuantityOut

@@ -3,10 +3,13 @@ from decimal import Decimal
 from typing import Annotated, Self
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field, model_validator
+from pydantic import Field, model_validator
 
-from tandaza.core.schemas import MoneyOut, PositiveMoney, ReadSchema, Schema
+from tandaza.core.schemas import HappenedAt, MoneyOut, PositiveMoney, ReadSchema, Schema
 from tandaza.modules.accounts.models import AccountEntryType, PaymentMethod, PaymentStatus
+from tandaza.modules.customers.schemas import CustomerRef
+from tandaza.modules.org.schemas import UserRef
+from tandaza.modules.sales.schemas import OrderRef
 
 Note = Annotated[str, Field(max_length=500)]
 Reference = Annotated[str, Field(min_length=1, max_length=100)]
@@ -32,7 +35,7 @@ class PaymentCreate(Schema):
     maturity_date: date | None = Field(default=None, description="For a post-dated cheque")
     allocations: list[AllocationInput] = Field(default_factory=list, max_length=100)
     note: Note | None = None
-    received_at: AwareDatetime | None = Field(
+    received_at: HappenedAt | None = Field(
         default=None, description="When it was collected. Defaults to now."
     )
 
@@ -60,6 +63,7 @@ class PaymentReject(Schema):
 
 class AllocationRead(ReadSchema):
     order_id: UUID
+    order: OrderRef
     amount: MoneyOut
 
 
@@ -67,14 +71,17 @@ class PaymentRead(ReadSchema):
     id: UUID
     number: str
     customer_id: UUID
+    customer: CustomerRef
     amount: MoneyOut
     method: PaymentMethod
     reference: str | None
     maturity_date: date | None
     status: PaymentStatus
-    received_by: UUID
+    received_by_id: UUID
+    received_by: UserRef
     received_at: datetime
-    reviewed_by: UUID | None
+    reviewed_by_id: UUID | None
+    reviewed_by: UserRef | None
     reviewed_at: datetime | None
     review_note: str | None
     note: str | None
@@ -103,7 +110,8 @@ class StatementLineRead(ReadSchema):
     id: UUID
     occurred_at: datetime
     entry_type: AccountEntryType
-    reference_type: str
+    reference_type: str = Field(description="order or payment")
     reference_id: UUID
+    reference_number: str | None = Field(description="The order's or payment's number, e.g. SO-000127")
     amount: MoneyOut
     balance: MoneyOut = Field(description="The customer's balance after this line")

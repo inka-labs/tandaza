@@ -13,12 +13,33 @@ from tandaza.core.schemas import (
     QuantityOut,
     ReadSchema,
     Schema,
+    decimal_text,
 )
 
-TaxRate = Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
+_RATE = decimal_text(r"^\d{1,3}(\.\d{1,2})?$", "16.00")
+_FACTOR = decimal_text(r"^\d{1,9}(\.\d{1,3})?$", "24")
+TaxRate = Annotated[Decimal, *_RATE, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
 UnitName = Annotated[str, Field(min_length=1, max_length=50)]
-UnitFactor = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=3)]
+# A pack holds one base unit or more: the base unit is the smallest amount the product is sold in.
+UnitFactor = Annotated[Decimal, *_FACTOR, Field(ge=1, max_digits=12, decimal_places=3)]
 Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$", description="ISO 4217 code, e.g. KES")]
+
+
+class ProductCategoryRef(ReadSchema):
+    id: UUID
+    name: str
+
+
+class ProductRef(ReadSchema):
+    id: UUID
+    sku: str
+    name: str
+
+
+class PriceListRef(ReadSchema):
+    id: UUID
+    name: str
+    currency: str
 
 
 class ProductCategoryRead(ReadSchema):
@@ -52,6 +73,7 @@ class ProductRead(ReadSchema):
     sku: str
     name: str
     category_id: UUID | None
+    category: ProductCategoryRef | None
     tax_rate: PercentOut
     is_active: bool
     units: list[ProductUnitRead]
@@ -61,7 +83,7 @@ class ProductCreate(Schema):
     sku: Code
     name: Name
     category_id: UUID | None = None
-    tax_rate: TaxRate = Decimal("16.00")
+    tax_rate: TaxRate = Field(default=Decimal("16.00"), description="Percent")
     units: list[ProductUnitInput] = Field(min_length=1, max_length=10)
 
     @model_validator(mode="after")

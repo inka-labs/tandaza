@@ -1,11 +1,20 @@
-from datetime import date
 from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Response
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
+from sqlalchemy.orm import selectinload
 
-from tandaza.core.crud import Limit, Offset, Search, get_or_404, paginate, paginate_rows, search_filter
+from tandaza.core.crud import (
+    DayFilter,
+    Limit,
+    Offset,
+    Search,
+    get_or_404,
+    paginate,
+    paginate_rows,
+    search_filter,
+)
 from tandaza.core.deps import CurrentUser, TenantSession, require
 from tandaza.core.permissions import Permission
 from tandaza.core.schemas import Page
@@ -27,6 +36,13 @@ balances = APIRouter(prefix="/balances", tags=["balances"])
 
 BALANCES = [require(Permission.BALANCES_VIEW)]
 
+_PAYMENT_REFS = (
+    selectinload(Payment.customer),
+    selectinload(Payment.received_by),
+    selectinload(Payment.reviewed_by),
+    selectinload(Payment.allocations).selectinload(PaymentAllocation.order),
+)
+
 # --- payments ----------------------------------------------------------------------------------------
 
 
@@ -41,19 +57,27 @@ def list_payments(
     user: CurrentUser,
     q: Search = None,
     customer_id: UUID | None = None,
+    received_by_id: UUID | None = None,
     status: PaymentStatus | None = None,
     method: PaymentMethod | None = None,
-    date_from: date | None = None,
-    date_to: date | None = None,
+    date_from: DayFilter = None,
+    date_to: DayFilter = None,
     limit: Limit = 50,
     offset: Offset = 0,
 ) -> Any:
     """Payments, newest first. Without the view-all permission a user sees only what they collected."""
-    stmt = select(Payment).order_by(Payment.received_at.desc(), Payment.id.desc())
+    stmt = select(Payment).options(*_PAYMENT_REFS).order_by(Payment.received_at.desc(), Payment.id.desc())
     if not user.can(Permission.PAYMENTS_VIEW_ALL):
-        stmt = stmt.where(Payment.received_by == user.id)
+        stmt = stmt.where(Payment.received_by_id == user.id)
+    elif received_by_id is not None:
+        stmt = stmt.where(Payment.received_by_id == received_by_id)
     if q:
-        stmt = stmt.where(search_filter([Payment.number, Payment.reference], q))
+        # A payment is found by its number, its M-Pesa code or cheque number, or the customer.
+        matching_customers = select(Customer.id).where(search_filter([Customer.name, Customer.code], q))
+        stmt = stmt.where(
+            search_filter([Payment.number, Payment.reference], q)
+            | Payment.customer_id.in_(matching_customers)
+        )
     if customer_id is not None:
         stmt = stmt.where(Payment.customer_id == customer_id)
     if status is not None:
@@ -72,6 +96,9 @@ def list_payments(
     "",
     response_model=s.PaymentRead,
     status_code=201,
+    responses={
+        200: {"model": s.PaymentRead, "description": "This id was already uploaded; the stored payment"}
+    },
     dependencies=[require(Permission.PAYMENTS_CREATE)],
     operation_id="create_payment",
 )
@@ -132,6 +159,7 @@ def reject_payment(
 def list_balances(
     session: TenantSession,
     q: Search = None,
+    customer_id: UUID | None = None,
     route_id: UUID | None = None,
     owing_only: bool = True,
     limit: Limit = 50,
@@ -147,6 +175,8 @@ def list_balances(
     )
     if q:
         stmt = stmt.where(search_filter([Customer.name, Customer.code], q))
+    if customer_id is not None:
+        stmt = stmt.where(Customer.id == customer_id)
     if route_id is not None:
         stmt = stmt.where(Customer.route_id == route_id)
     if owing_only:
@@ -212,8 +242,13 @@ def customer_statement(
             AccountEntry.entry_type,
             AccountEntry.reference_type,
             AccountEntry.reference_id,
+            func.coalesce(Order.number, Payment.number).label("reference_number"),
             AccountEntry.amount,
             running.label("balance"),
+        )
+        .outerjoin(Order, and_(AccountEntry.reference_type == "order", Order.id == AccountEntry.reference_id))
+        .outerjoin(
+            Payment, and_(AccountEntry.reference_type == "payment", Payment.id == AccountEntry.reference_id)
         )
         .where(AccountEntry.customer_id == customer_id)
         .order_by(AccountEntry.occurred_at, AccountEntry.id)

@@ -27,22 +27,35 @@ def lock_warehouse(session: Session, warehouse_id: UUID) -> Warehouse:
     return warehouse
 
 
-def on_hand(session: Session, warehouse_id: UUID, product_ids: Iterable[UUID]) -> dict[UUID, Decimal]:
-    """Quantity of each product in the warehouse, in base units. Products with no entries are absent."""
-    rows = session.execute(
+def on_hand(
+    session: Session, warehouse_id: UUID, product_ids: Iterable[UUID], *, as_of: datetime | None = None
+) -> dict[UUID, Decimal]:
+    """Quantity of each product in the warehouse, in base units: now, or as it stood at `as_of`.
+    Products with no entries are absent."""
+    stmt = (
         select(StockEntry.product_id, func.sum(StockEntry.quantity))
         .where(StockEntry.warehouse_id == warehouse_id, StockEntry.product_id.in_(list(product_ids)))
         .group_by(StockEntry.product_id)
-    ).all()
-    return {product_id: quantity for product_id, quantity in rows}
+    )
+    if as_of is not None:
+        stmt = stmt.where(StockEntry.occurred_at <= as_of)
+    return {product_id: quantity for product_id, quantity in session.execute(stmt).all()}
 
 
-def ensure_available(session: Session, warehouse_id: UUID, quantities: Mapping[UUID, Decimal]) -> None:
-    """Lock the warehouse and refuse if any product has less on hand than `quantities` asks for."""
+def ensure_available(
+    session: Session, warehouse_id: UUID, quantities: Mapping[UUID, Decimal], *, as_of: datetime | None = None
+) -> None:
+    """Lock the warehouse and refuse if any product has less on hand than `quantities` asks for.
+
+    `as_of` is when the stock left, for something uploaded after the event. The stock must have been
+    there at that moment as well as now, so a sale cannot be dated to before its goods arrived and
+    leave the history showing less than nothing on the shelf.
+    """
     lock_warehouse(session, warehouse_id)
-    available = on_hand(session, warehouse_id, quantities.keys())
+    now = on_hand(session, warehouse_id, quantities.keys())
+    then = on_hand(session, warehouse_id, quantities.keys(), as_of=as_of) if as_of is not None else now
     for product_id, quantity in quantities.items():
-        have = available.get(product_id, ZERO)
+        have = min(now.get(product_id, ZERO), then.get(product_id, ZERO))
         if have < quantity:
             product = session.get(Product, product_id)
             name = product.name if product else str(product_id)
@@ -59,8 +72,8 @@ def post_entries(
     quantities: Mapping[UUID, Decimal],
     entry_type: StockEntryType,
     user_id: UUID,
-    reference_type: str | None = None,
-    reference_id: UUID | None = None,
+    reference_type: str,
+    reference_id: UUID,
     note: str | None = None,
     occurred_at: datetime | None = None,
 ) -> list[StockEntry]:
@@ -78,7 +91,7 @@ def post_entries(
             reference_type=reference_type,
             reference_id=reference_id,
             note=note,
-            created_by=user_id,
+            created_by_id=user_id,
         )
         if occurred_at is not None:
             entry.occurred_at = occurred_at
@@ -103,7 +116,7 @@ def transfer(
 
     `quantities` maps product id to a positive quantity in base units.
     """
-    ensure_available(session, from_warehouse_id, quantities)
+    ensure_available(session, from_warehouse_id, quantities, as_of=occurred_at)
     out = post_entries(
         session,
         warehouse_id=from_warehouse_id,

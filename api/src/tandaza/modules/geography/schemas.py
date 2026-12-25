@@ -1,6 +1,23 @@
 from uuid import UUID
 
 from tandaza.core.schemas import Name, ReadSchema, Schema
+from tandaza.modules.org.schemas import UserRef
+
+
+class RegionRef(ReadSchema):
+    id: UUID
+    name: str
+
+
+class TerritoryRef(ReadSchema):
+    id: UUID
+    name: str
+    region: RegionRef
+
+
+class RouteRef(ReadSchema):
+    id: UUID
+    name: str
 
 
 class RegionRead(ReadSchema):
@@ -21,6 +38,7 @@ class RegionUpdate(Schema):
 class TerritoryRead(ReadSchema):
     id: UUID
     region_id: UUID
+    region: RegionRef
     name: str
     is_active: bool
 
@@ -39,8 +57,10 @@ class TerritoryUpdate(Schema):
 class RouteRead(ReadSchema):
     id: UUID
     territory_id: UUID
+    territory: TerritoryRef
     name: str
     assigned_user_id: UUID | None
+    assigned_user: UserRef | None
     is_active: bool
 
 

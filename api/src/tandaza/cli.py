@@ -15,6 +15,7 @@ from sqlalchemy import select
 from tandaza.core.db import get_sessionmaker, set_tenant
 from tandaza.core.errors import DomainError
 from tandaza.core.security import hash_password
+from tandaza.modules.org import sessions
 from tandaza.modules.org.models import Tenant, User
 from tandaza.modules.org.schemas import Email, Password, TenantSlug
 from tandaza.modules.org.service import create_tenant as create_tenant_service
@@ -83,7 +84,8 @@ def set_password(
         if user is None:
             typer.secho(f"No user {email} in company '{tenant}'.", fg=typer.colors.RED, err=True)
             raise typer.Exit(1)
-        user.password_hash = hash_password(password)
+        user.set_password(hash_password(password))
+        sessions.end_all_for(session, user.id)
     typer.echo(f"Password changed for {email} in '{tenant}'.")
 
 

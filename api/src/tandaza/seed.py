@@ -191,6 +191,8 @@ def seed_demo(session: Session, password: str) -> dict[str, int]:
         quantities={product.id: 150 * carton.factor for product, _, carton in packs},
         entry_type=StockEntryType.RECEIPT,
         user_id=keeper.id,
+        reference_type="manual",
+        reference_id=uuid.uuid7(),
         note="Opening delivery",
         occurred_at=now - timedelta(days=14),
     )

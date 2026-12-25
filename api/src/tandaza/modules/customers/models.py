@@ -5,9 +5,11 @@ from enum import StrEnum
 from uuid import UUID
 
 from sqlalchemy import ForeignKey, Numeric, String, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from tandaza.core.models import Base, IdMixin, Money, TenantMixin, TimestampMixin, enum_column
+from tandaza.modules.catalog.models import PriceList
+from tandaza.modules.geography.models import Route
 
 
 class Channel(StrEnum):
@@ -49,3 +51,7 @@ class Customer(IdMixin, TenantMixin, TimestampMixin, Base):
     # The most the customer may owe. Recorded now; enforced when approval rules are added.
     credit_limit: Mapped[Money] = mapped_column(default=Decimal("0"))
     is_active: Mapped[bool] = mapped_column(default=True)
+
+    category: Mapped[CustomerCategory | None] = relationship(viewonly=True)
+    route: Mapped[Route | None] = relationship(viewonly=True)
+    price_list: Mapped[PriceList | None] = relationship(viewonly=True)

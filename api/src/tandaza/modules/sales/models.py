@@ -14,6 +14,9 @@ from sqlalchemy import ForeignKey, Numeric, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from tandaza.core.models import Base, IdMixin, Money, Quantity, TenantMixin, TimestampMixin, enum_column
+from tandaza.modules.customers.models import Customer
+from tandaza.modules.inventory.models import Warehouse
+from tandaza.modules.org.models import User
 
 
 class OrderStatus(StrEnum):
@@ -46,7 +49,7 @@ class Order(IdMixin, TenantMixin, TimestampMixin, Base):
 
     number: Mapped[str] = mapped_column(String(30))
     customer_id: Mapped[UUID] = mapped_column(ForeignKey("customers.id"), index=True)
-    warehouse_id: Mapped[UUID] = mapped_column(ForeignKey("warehouses.id"))
+    warehouse_id: Mapped[UUID] = mapped_column(ForeignKey("warehouses.id"), index=True)
     rep_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
     price_list_id: Mapped[UUID] = mapped_column(ForeignKey("price_lists.id"))
     status: Mapped[OrderStatus] = enum_column(OrderStatus, default=OrderStatus.DRAFT, index=True)
@@ -61,3 +64,6 @@ class Order(IdMixin, TenantMixin, TimestampMixin, Base):
     lines: Mapped[list[OrderLine]] = relationship(
         order_by=OrderLine.id, lazy="selectin", cascade="all, delete-orphan"
     )
+    customer: Mapped[Customer] = relationship(viewonly=True)
+    warehouse: Mapped[Warehouse] = relationship(viewonly=True)
+    rep: Mapped[User] = relationship(viewonly=True)

@@ -1,22 +1,28 @@
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Cookie, Request, Response
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
-from tandaza.core.crud import Limit, Offset, Search, get_or_404, paginate, search_filter
+from tandaza.core.config import get_settings
+from tandaza.core.crud import Limit, Offset, Search, get_or_404, paginate, reject_nulls, search_filter
 from tandaza.core.db import set_tenant
 from tandaza.core.deps import CurrentUser, RawSession, TenantSession, require
-from tandaza.core.errors import ForbiddenError, UnauthorizedError, UnprocessableError
-from tandaza.core.permissions import ADMIN_ROLE, Permission
+from tandaza.core.errors import ErrorResponse, ForbiddenError, UnauthorizedError, UnprocessableError
+from tandaza.core.permissions import ADMIN_ROLE, DESCRIPTIONS, REQUIRES, Permission, with_required
 from tandaza.core.schemas import Page
 from tandaza.core.security import create_access_token, hash_password, verify_password
+from tandaza.modules.org import sessions
 from tandaza.modules.org.models import Role, Tenant, User
 from tandaza.modules.org.navigation import navigation_for
 from tandaza.modules.org.schemas import (
+    ChangePasswordRequest,
     LoginRequest,
     Me,
     NavSection,
+    PermissionInfo,
+    RefreshRequest,
     RoleCreate,
     RoleRead,
     RoleUpdate,
@@ -26,14 +32,54 @@ from tandaza.modules.org.schemas import (
     UserUpdate,
 )
 
-auth = APIRouter(tags=["auth"])
+auth = APIRouter(prefix="/auth", tags=["auth"])
 users = APIRouter(prefix="/users", tags=["users"])
 roles = APIRouter(prefix="/roles", tags=["roles"])
 
+# The refresh token's cookie. Scripts cannot read it (http-only), other sites cannot make the browser
+# send it (same-site strict), and it only travels to the sign-in routes (path).
+REFRESH_COOKIE = "tandaza_refresh"
+_COOKIE_PATH = "/api/v1/auth"
 
-@auth.post("/auth/login", response_model=TokenResponse, operation_id="login")
-def login(payload: LoginRequest, session: RawSession) -> Any:
-    """Exchange company, email and password for an access token."""
+RefreshCookie = Annotated[str | None, Cookie(alias=REFRESH_COOKIE, include_in_schema=False)]
+
+
+def _set_refresh_cookie(response: Response, token: str) -> None:
+    settings = get_settings()
+    response.set_cookie(
+        REFRESH_COOKIE,
+        token,
+        max_age=settings.refresh_token_days * 86_400,
+        path=_COOKIE_PATH,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="strict",
+    )
+
+
+def _clear_refresh_cookie(response: Response) -> None:
+    response.delete_cookie(
+        REFRESH_COOKIE,
+        path=_COOKIE_PATH,
+        httponly=True,
+        secure=get_settings().cookie_secure,
+        samesite="strict",
+    )
+
+
+def _tokens(response: Response, user: User, refresh_token: str, *, in_body: bool) -> TokenResponse:
+    access_token, expires_in = create_access_token(
+        user_id=user.id, tenant_id=user.tenant_id, version=user.token_version
+    )
+    if in_body:
+        return TokenResponse(access_token=access_token, expires_in=expires_in, refresh_token=refresh_token)
+    _set_refresh_cookie(response, refresh_token)
+    return TokenResponse(access_token=access_token, expires_in=expires_in)
+
+
+@auth.post("/login", response_model=TokenResponse, operation_id="login")
+def login(payload: LoginRequest, session: RawSession, request: Request, response: Response) -> Any:
+    """Exchange company, email and password for a short-lived access token and a refresh token."""
     tenant = session.scalar(select(Tenant).where(Tenant.slug == payload.tenant))
     user: User | None = None
     if tenant is not None and tenant.is_active:
@@ -43,22 +89,91 @@ def login(payload: LoginRequest, session: RawSession) -> Any:
     password_ok = verify_password(payload.password, user.password_hash if user else None)
     if user is None or not password_ok or not user.is_active:
         raise UnauthorizedError("Wrong company, email or password.", code="bad_credentials")
-    token, expires_in = create_access_token(user_id=user.id, tenant_id=user.tenant_id)
-    return TokenResponse(access_token=token, expires_in=expires_in)
+    refresh_token = sessions.start(session, user, request.headers.get("user-agent"))
+    return _tokens(response, user, refresh_token, in_body=payload.keep == "body")
 
 
-@auth.get("/auth/me", response_model=Me, operation_id="me")
+@auth.post("/refresh", response_model=TokenResponse, operation_id="refresh_session")
+def refresh_session(
+    session: RawSession,
+    request: Request,
+    response: Response,
+    payload: RefreshRequest | None = None,
+    cookie: RefreshCookie = None,
+) -> Any:
+    """Exchange the refresh token for a new access token and a replacement refresh token.
+
+    A browser sends nothing: its cookie is used and replaced. A phone app sends its token in the body
+    and gets the replacement back in the body. Each refresh token works once.
+    """
+    from_body = payload.refresh_token if payload else None
+    token = from_body or cookie
+    refreshed = sessions.refresh(session, token, request.headers.get("user-agent")) if token else None
+    if refreshed is None:
+        # Returned, not raised: when a replayed token ends a sign-in, that must be committed.
+        body = ErrorResponse(code="session_expired", detail="Please sign in again.")
+        denied = JSONResponse(status_code=401, content=body.model_dump())
+        _clear_refresh_cookie(denied)
+        return denied
+    return _tokens(response, refreshed.user, refreshed.refresh_token, in_body=from_body is not None)
+
+
+@auth.post("/logout", status_code=204, operation_id="logout")
+def logout(
+    session: RawSession,
+    response: Response,
+    payload: RefreshRequest | None = None,
+    cookie: RefreshCookie = None,
+) -> None:
+    """End this sign-in. Its refresh token, and any it was exchanged from, stop working."""
+    token = (payload.refresh_token if payload else None) or cookie
+    if token:
+        sessions.end(session, token)
+    _clear_refresh_cookie(response)
+
+
+@auth.post("/change-password", status_code=204, operation_id="change_password")
+def change_password(
+    payload: ChangePasswordRequest, user: CurrentUser, session: TenantSession, response: Response
+) -> None:
+    """Change your own password. Every sign-in of yours ends, so you sign in again with the new one."""
+    if not verify_password(payload.current_password, user.password_hash):
+        raise UnprocessableError(
+            "That is not your current password.", code="wrong_password", field="current_password"
+        )
+    user.set_password(hash_password(payload.new_password))
+    sessions.end_all_for(session, user.id)
+    _clear_refresh_cookie(response)
+
+
+@auth.get("/me", response_model=Me, operation_id="me")
 def me(user: CurrentUser, session: TenantSession) -> Any:
+    """Who is signed in, what their role allows, and their company's settings."""
     return Me.model_validate({"user": user, "role": user.role, "tenant": session.get(Tenant, user.tenant_id)})
 
 
-@auth.get("/auth/navigation", response_model=list[NavSection], operation_id="navigation")
+@auth.get("/navigation", response_model=list[NavSection], operation_id="navigation")
 def navigation(user: CurrentUser) -> Any:
     """The menu for the signed-in user: only the pages their role can open."""
     return navigation_for(user)
 
 
 # --- users -------------------------------------------------------------------------------------------
+#
+# Nobody can hand out, or take control of, more than they hold. Someone who manages users may only give
+# roles that allow no more than their own role, and may only change users whose role allows no more than
+# their own. Without this, "manage users" would be "become an administrator".
+
+
+def _role_to_give(session: TenantSession, actor: User, role_id: UUID) -> Role:
+    role = session.get(Role, role_id)
+    if role is None:
+        raise UnprocessableError("That role does not exist.", code="unknown_reference", field="role_id")
+    if not actor.holds_everything_in(role):
+        raise ForbiddenError(
+            "You cannot give a role that allows more than your own.", code="role_above_own", field="role_id"
+        )
+    return role
 
 
 @users.get(
@@ -75,7 +190,7 @@ def list_users(
     limit: Limit = 50,
     offset: Offset = 0,
 ) -> Any:
-    stmt = select(User).order_by(User.full_name)
+    stmt = select(User).order_by(User.full_name, User.id)
     if q:
         stmt = stmt.where(search_filter([User.full_name, User.email], q))
     if role_id is not None:
@@ -92,14 +207,14 @@ def list_users(
     dependencies=[require(Permission.USERS_MANAGE)],
     operation_id="create_user",
 )
-def create_user(payload: UserCreate, session: TenantSession) -> Any:
-    get_or_404(session, Role, payload.role_id)
+def create_user(payload: UserCreate, session: TenantSession, actor: CurrentUser) -> Any:
+    role = _role_to_give(session, actor, payload.role_id)
     user = User(
         email=payload.email,
         full_name=payload.full_name,
         phone=payload.phone,
         password_hash=hash_password(payload.password),
-        role_id=payload.role_id,
+        role=role,
     )
     session.add(user)
     session.flush()
@@ -125,13 +240,27 @@ def read_user(user_id: UUID, session: TenantSession) -> Any:
 def update_user(user_id: UUID, payload: UserUpdate, session: TenantSession, actor: CurrentUser) -> Any:
     user = get_or_404(session, User, user_id)
     changes = payload.model_dump(exclude_unset=True)
-    if user.id == actor.id and (changes.get("is_active") is False or "role_id" in changes):
-        # Stops an administrator locking the company out by demoting or switching off their own account.
-        raise ForbiddenError("You cannot change your own role or deactivate yourself.")
+    reject_nulls(User, changes)
+    if user.id == actor.id:
+        if changes.get("is_active") is False or "role_id" in changes:
+            # Stops an administrator locking the company out by demoting or switching off their own account.
+            raise ForbiddenError(
+                "You cannot change your own role or switch yourself off.", code="own_account"
+            )
+    elif not actor.holds_everything_in(user.role):
+        raise ForbiddenError(
+            "You cannot change a user whose role allows more than your own.", code="user_above_own"
+        )
     if "role_id" in changes:
-        get_or_404(session, Role, changes["role_id"])
+        user.role = _role_to_give(session, actor, changes.pop("role_id"))
     if "password" in changes:
-        user.password_hash = hash_password(changes.pop("password"))
+        new_password = changes.pop("password")
+        if new_password is None:
+            raise UnprocessableError("This cannot be empty.", code="invalid_request", field="password")
+        user.set_password(hash_password(new_password))
+        sessions.end_all_for(session, user.id)
+    if changes.get("is_active") is False:
+        sessions.end_all_for(session, user.id)
     for key, value in changes.items():
         setattr(user, key, value)
     session.flush()
@@ -154,13 +283,31 @@ def list_roles(session: TenantSession) -> Any:
 
 @roles.get(
     "/permissions",
-    response_model=list[Permission],
+    response_model=list[PermissionInfo],
     dependencies=[require(Permission.USERS_VIEW)],
     operation_id="list_permissions",
 )
 def list_permissions() -> Any:
-    """Every permission a role can be given."""
-    return list(Permission)
+    """Every permission a role can be given, grouped and described for the role editor."""
+    return [
+        PermissionInfo(
+            code=code, group=group, label=label, description=description, requires=REQUIRES.get(code)
+        )
+        for code, (group, label, description) in DESCRIPTIONS.items()
+    ]
+
+
+def _permissions_to_store(actor: User, chosen: set[Permission]) -> list[str]:
+    """What a role will hold: the chosen permissions plus whatever they need to be of any use."""
+    complete = with_required(chosen)
+    beyond_own = sorted(p.value for p in complete if not actor.can(p))
+    if beyond_own:
+        raise ForbiddenError(
+            f"You cannot give a permission you do not hold yourself ({beyond_own[0]}).",
+            code="permission_above_own",
+            field="permissions",
+        )
+    return sorted(p.value for p in complete)
 
 
 @roles.post(
@@ -170,8 +317,8 @@ def list_permissions() -> Any:
     dependencies=[require(Permission.ROLES_MANAGE)],
     operation_id="create_role",
 )
-def create_role(payload: RoleCreate, session: TenantSession) -> Any:
-    role = Role(name=payload.name, permissions=sorted(p.value for p in payload.permissions))
+def create_role(payload: RoleCreate, session: TenantSession, actor: CurrentUser) -> Any:
+    role = Role(name=payload.name, permissions=_permissions_to_store(actor, payload.permissions))
     session.add(role)
     session.flush()
     return role
@@ -183,14 +330,24 @@ def create_role(payload: RoleCreate, session: TenantSession) -> Any:
     dependencies=[require(Permission.ROLES_MANAGE)],
     operation_id="update_role",
 )
-def update_role(role_id: UUID, payload: RoleUpdate, session: TenantSession) -> Any:
+def update_role(role_id: UUID, payload: RoleUpdate, session: TenantSession, actor: CurrentUser) -> Any:
     role = get_or_404(session, Role, role_id)
     if role.name == ADMIN_ROLE:
-        raise UnprocessableError(f"The {ADMIN_ROLE} role always has every permission and cannot be edited.")
-    if payload.name is not None:
-        role.name = payload.name
+        raise UnprocessableError(
+            f"The {ADMIN_ROLE} role always has every permission and cannot be edited.", code="fixed_role"
+        )
+    if role.id == actor.role_id:
+        raise ForbiddenError("You cannot change your own role.", code="own_role")
+    if not actor.holds_everything_in(role):
+        raise ForbiddenError(
+            "You cannot change a role that allows more than your own.", code="role_above_own"
+        )
+    changes = payload.model_dump(exclude_unset=True)
+    reject_nulls(Role, changes)
+    if "name" in changes:
+        role.name = changes["name"]
     if payload.permissions is not None:
-        role.permissions = sorted(p.value for p in payload.permissions)
+        role.permissions = _permissions_to_store(actor, payload.permissions)
     session.flush()
     session.refresh(role)
     return role

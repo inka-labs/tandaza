@@ -52,6 +52,7 @@ class Product(IdMixin, TenantMixin, TimestampMixin, Base):
     units: Mapped[list[ProductUnit]] = relationship(
         order_by=ProductUnit.factor, lazy="selectin", cascade="all, delete-orphan"
     )
+    category: Mapped[ProductCategory | None] = relationship(viewonly=True)
 
 
 class PriceList(IdMixin, TenantMixin, TimestampMixin, Base):

@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from tandaza.core.crud import (
     Limit,
@@ -58,7 +58,7 @@ def list_products(
     limit: Limit = 50,
     offset: Offset = 0,
 ) -> Any:
-    stmt = select(Product).order_by(Product.name)
+    stmt = select(Product).options(selectinload(Product.category)).order_by(Product.name, Product.id)
     if q:
         stmt = stmt.where(search_filter([Product.name, Product.sku], q))
     if category_id is not None:

@@ -1,13 +1,16 @@
 import uuid
-from datetime import date
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Response
-from sqlalchemy import case, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import Subquery, case, func, select
+from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.orm import Session, selectinload
 
 from tandaza.core.crud import (
+    Day,
+    DayFilter,
     Limit,
     Offset,
     Search,
@@ -17,10 +20,11 @@ from tandaza.core.crud import (
     paginate_rows,
     search_filter,
 )
+from tandaza.core.db import lock_on
 from tandaza.core.deps import CurrentUser, TenantSession, require
 from tandaza.core.errors import UnprocessableError
 from tandaza.core.permissions import Permission
-from tandaza.core.schemas import Page
+from tandaza.core.schemas import MAX_QUANTITY, Page
 from tandaza.modules.catalog.models import Product, ProductUnit
 from tandaza.modules.inventory import schemas as s
 from tandaza.modules.inventory import service
@@ -28,6 +32,8 @@ from tandaza.modules.inventory.models import StockEntry, StockEntryType, Warehou
 from tandaza.modules.org.service import day_range
 
 router = APIRouter(prefix="/inventory", tags=["inventory"])
+
+THOUSANDTH = Decimal("0.001")
 
 VIEW = [require(Permission.INVENTORY_VIEW)]
 MANAGE = [require(Permission.INVENTORY_MANAGE)]
@@ -46,7 +52,38 @@ crud_routes(
     search=[Warehouse.name, Warehouse.code],
     order_by=Warehouse.name,
     filters=[Warehouse.kind, Warehouse.assigned_user_id, Warehouse.is_active],
+    load=[selectinload(Warehouse.assigned_user)],
 )
+
+_ENTRY_REFS = (
+    selectinload(StockEntry.warehouse),
+    selectinload(StockEntry.product),
+    selectinload(StockEntry.created_by),
+)
+
+
+def _base_units() -> Subquery:
+    """Each product's base unit name (the unit with factor 1)."""
+    return (
+        select(ProductUnit.product_id, ProductUnit.name.label("base_unit"))
+        .where(ProductUnit.factor == 1)
+        .subquery("base_units")
+    )
+
+
+def _largest_packs() -> Subquery:
+    """Each product's largest pack, for showing a quantity as cartons plus loose units."""
+    return (
+        select(
+            ProductUnit.product_id,
+            ProductUnit.name.label("pack_unit"),
+            ProductUnit.factor.label("pack_factor"),
+        )
+        .where(ProductUnit.factor > 1)
+        .ext(distinct_on(ProductUnit.product_id))
+        .order_by(ProductUnit.product_id, ProductUnit.factor.desc())
+        .subquery("largest_packs")
+    )
 
 
 def _existing_entries(session: Session, reference_type: str, reference_id: UUID) -> list[StockEntry]:
@@ -63,6 +100,9 @@ def _existing_entries(session: Session, reference_type: str, reference_id: UUID)
     "/entries",
     response_model=s.StockEntryRead,
     status_code=201,
+    responses={
+        200: {"model": s.StockEntryRead, "description": "This id was already recorded; the stored entry"}
+    },
     dependencies=MANAGE,
     operation_id="create_stock_entry",
 )
@@ -70,21 +110,35 @@ def create_stock_entry(
     payload: s.StockEntryCreate, session: TenantSession, user: CurrentUser, response: Response
 ) -> Any:
     """Record an opening count, goods received or a correction. Repeating an `id` changes nothing."""
-    if payload.id is not None and (existing := _existing_entries(session, "manual", payload.id)):
-        response.status_code = 200
-        return existing[0]
+    if payload.id is not None:
+        lock_on(session, f"stock:{payload.id}")  # a retry that overlaps the first request waits for it
+        if existing := _existing_entries(session, "manual", payload.id):
+            response.status_code = 200
+            return existing[0]
 
     get_or_404(session, Warehouse, payload.warehouse_id)
     get_or_404(session, Product, payload.product_id)
     quantity = payload.quantity
     if payload.product_unit_id is not None:
-        unit = get_or_404(session, ProductUnit, payload.product_unit_id)
-        if unit.product_id != payload.product_id:
-            raise UnprocessableError("product_unit_id: that pack belongs to a different product.")
+        unit = session.get(ProductUnit, payload.product_unit_id)
+        if unit is None or unit.product_id != payload.product_id:
+            raise UnprocessableError(
+                "That pack does not belong to this product.",
+                code="unknown_reference",
+                field="product_unit_id",
+            )
         quantity = quantity * unit.factor
+    if abs(quantity) > MAX_QUANTITY or quantity != quantity.quantize(THOUSANDTH):
+        raise UnprocessableError(
+            "That quantity cannot be recorded: it is too large or too fine once counted in base units.",
+            code="invalid_quantity",
+            field="quantity",
+        )
 
     if quantity < 0:
-        service.ensure_available(session, payload.warehouse_id, {payload.product_id: -quantity})
+        service.ensure_available(
+            session, payload.warehouse_id, {payload.product_id: -quantity}, as_of=payload.occurred_at
+        )
     entries = service.post_entries(
         session,
         warehouse_id=payload.warehouse_id,
@@ -103,6 +157,9 @@ def create_stock_entry(
     "/transfers",
     response_model=s.TransferRead,
     status_code=201,
+    responses={
+        200: {"model": s.TransferRead, "description": "This id was already recorded; the stored transfer"}
+    },
     dependencies=MANAGE,
     operation_id="create_transfer",
 )
@@ -110,9 +167,13 @@ def create_transfer(
     payload: s.TransferCreate, session: TenantSession, user: CurrentUser, response: Response
 ) -> Any:
     """Move stock from one warehouse to another in one step. Sending the same `id` again changes nothing."""
-    if payload.id is not None and (existing := _existing_entries(session, "transfer", payload.id)):
-        response.status_code = 200
-        return s.TransferRead(id=payload.id, entries=[s.StockEntryRead.model_validate(e) for e in existing])
+    if payload.id is not None:
+        lock_on(session, f"stock:{payload.id}")
+        if existing := _existing_entries(session, "transfer", payload.id):
+            response.status_code = 200
+            return s.TransferRead(
+                id=payload.id, entries=[s.StockEntryRead.model_validate(e) for e in existing]
+            )
 
     get_or_404(session, Warehouse, payload.to_warehouse_id)
     quantities = {line.product_id: line.quantity for line in payload.lines}
@@ -141,13 +202,15 @@ def list_stock_entries(
     warehouse_id: UUID | None = None,
     product_id: UUID | None = None,
     entry_type: StockEntryType | None = None,
-    date_from: date | None = None,
-    date_to: date | None = None,
+    date_from: DayFilter = None,
+    date_to: DayFilter = None,
     limit: Limit = 50,
     offset: Offset = 0,
 ) -> Any:
     """The stock statement: every movement, newest first."""
-    stmt = select(StockEntry).order_by(StockEntry.occurred_at.desc(), StockEntry.id.desc())
+    stmt = (
+        select(StockEntry).options(*_ENTRY_REFS).order_by(StockEntry.occurred_at.desc(), StockEntry.id.desc())
+    )
     if warehouse_id is not None:
         stmt = stmt.where(StockEntry.warehouse_id == warehouse_id)
     if product_id is not None:
@@ -179,6 +242,7 @@ def list_stock_balances(
 ) -> Any:
     """Stock on hand per warehouse and product, in base units."""
     quantity = func.sum(StockEntry.quantity)
+    base, pack = _base_units(), _largest_packs()
     stmt = (
         select(
             Warehouse.id.label("warehouse_id"),
@@ -187,11 +251,16 @@ def list_stock_balances(
             Product.sku,
             Product.name.label("product_name"),
             quantity.label("quantity"),
+            func.coalesce(base.c.base_unit, "unit").label("base_unit"),
+            pack.c.pack_unit,
+            pack.c.pack_factor,
         )
         .join(Warehouse, Warehouse.id == StockEntry.warehouse_id)
         .join(Product, Product.id == StockEntry.product_id)
-        .group_by(Warehouse.id, Product.id)
-        .order_by(Warehouse.name, Product.name)
+        .outerjoin(base, base.c.product_id == Product.id)
+        .outerjoin(pack, pack.c.product_id == Product.id)
+        .group_by(Warehouse.id, Product.id, base.c.base_unit, pack.c.pack_unit, pack.c.pack_factor)
+        .order_by(Warehouse.name, Product.name, Product.id)
     )
     if warehouse_id is not None:
         stmt = stmt.where(StockEntry.warehouse_id == warehouse_id)
@@ -213,8 +282,8 @@ def list_stock_balances(
 def list_stock_movement(
     session: TenantSession,
     user: CurrentUser,
-    date_from: date,
-    date_to: date,
+    date_from: Day,
+    date_to: Day,
     warehouse_id: UUID | None = None,
     limit: Limit = 50,
     offset: Offset = 0,
@@ -227,6 +296,7 @@ def list_stock_movement(
     before = StockEntry.occurred_at < start
     during = (StockEntry.occurred_at >= start) & (StockEntry.occurred_at < end)
     qty = StockEntry.quantity
+    base = _base_units()
     opening = func.coalesce(func.sum(case((before, qty), else_=0)), 0)
     received = func.coalesce(func.sum(case((during & (qty > 0), qty), else_=0)), 0)
     issued = func.coalesce(func.sum(case((during & (qty < 0), -qty), else_=0)), 0)
@@ -237,6 +307,7 @@ def list_stock_movement(
             Product.id.label("product_id"),
             Product.sku,
             Product.name.label("product_name"),
+            func.coalesce(base.c.base_unit, "unit").label("base_unit"),
             opening.label("opening"),
             received.label("received"),
             issued.label("issued"),
@@ -244,9 +315,10 @@ def list_stock_movement(
         )
         .join(Warehouse, Warehouse.id == StockEntry.warehouse_id)
         .join(Product, Product.id == StockEntry.product_id)
+        .outerjoin(base, base.c.product_id == Product.id)
         .where(StockEntry.occurred_at < end)
-        .group_by(Warehouse.id, Product.id)
-        .order_by(Warehouse.name, Product.name)
+        .group_by(Warehouse.id, Product.id, base.c.base_unit)
+        .order_by(Warehouse.name, Product.name, Product.id)
     )
     if warehouse_id is not None:
         stmt = stmt.where(StockEntry.warehouse_id == warehouse_id)

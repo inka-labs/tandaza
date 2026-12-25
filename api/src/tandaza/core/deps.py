@@ -31,6 +31,8 @@ def current_user(
     user = session.get(User, claims.sub)
     if tenant is None or not tenant.is_active or user is None or not user.is_active:
         raise UnauthorizedError("Sign in to continue.")
+    if user.token_version != claims.ver:  # the password has changed since this token was issued
+        raise UnauthorizedError("Sign in to continue.")
     return user
 
 
