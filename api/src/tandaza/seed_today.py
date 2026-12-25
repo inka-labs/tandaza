@@ -244,14 +244,18 @@ def _trade(session: Session, demo: _Demo, day: date, now: datetime) -> None:
             accounts.review_payment(session, demo.accountant, payment, approve=True, note=None)
 
 
-def seed_today(session: Session) -> dict[str, int] | None:
-    """Bring the demo company's trading up to now. Returns what was added, or None if there is no demo."""
+def seed_today(session: Session, *, now: datetime | None = None) -> dict[str, int] | None:
+    """Bring the demo company's trading up to now. Returns what was added, or None if there is no demo.
+
+    `now` is the present unless a test says otherwise; it may not be later than the real present,
+    because the API refuses documents dated in the future.
+    """
     tenant = session.scalar(select(Tenant).where(Tenant.slug == DEMO_SLUG))
     if tenant is None:
         return None
     set_tenant(session, tenant.id)
     zone = ZoneInfo(tenant.timezone)
-    now = datetime.now(UTC)
+    now = now or datetime.now(UTC)
     today = now.astimezone(zone).date()
 
     people = {user.email: user for user in session.scalars(select(User))}
