@@ -68,6 +68,14 @@ class ProductUnitInput(Schema):
     factor: UnitFactor = Field(description="Base units in this pack. Exactly one unit must have factor 1.")
 
 
+class ProductUnitUpdate(Schema):
+    name: UnitName | None = None
+    factor: UnitFactor | None = Field(
+        default=None,
+        description="Base units in this pack. Only while no order uses the pack; the base unit's stays 1.",
+    )
+
+
 class ProductRead(ReadSchema):
     id: UUID
     sku: str
@@ -129,6 +137,16 @@ class PriceRead(ReadSchema):
     product_id: UUID
     sku: str
     product_name: str
+    unit_name: str
+    factor: QuantityOut = Field(description="Base units in this pack")
+    price: MoneyOut | None = Field(description="Null when this pack has no price on the list yet")
+
+
+class ProductPriceRead(ReadSchema):
+    """One pack of a product on one price list."""
+
+    price_list: PriceListRef
+    product_unit_id: UUID
     unit_name: str
     factor: QuantityOut = Field(description="Base units in this pack")
     price: MoneyOut | None = Field(description="Null when this pack has no price on the list yet")

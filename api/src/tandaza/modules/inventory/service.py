@@ -1,11 +1,12 @@
 """The only code that writes stock entries."""
 
 from collections.abc import Iterable, Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, case, func, select
 from sqlalchemy.orm import Session
 
 from tandaza.core.errors import NotFoundError, UnprocessableError
@@ -13,6 +14,30 @@ from tandaza.modules.catalog.models import Product
 from tandaza.modules.inventory.models import StockEntry, StockEntryType, Warehouse
 
 ZERO = Decimal("0")
+
+# The low-stock rule, used by the home screen and the stock lists so they cannot disagree.
+LOW_WINDOW = timedelta(days=7)
+VAN_LOW_PACKS = 2
+
+
+def outflow_since(since: datetime) -> ColumnElement[Any]:
+    """Aggregate: what left the grouped warehouse and product since `since`, in base units."""
+    quantity = StockEntry.quantity
+    return func.coalesce(
+        func.sum(case(((quantity < 0) & (StockEntry.occurred_at >= since), -quantity), else_=0)), 0
+    )
+
+
+def warehouse_is_low(held: Any, week_outflow: Any) -> Any:
+    """A product in a warehouse is low when something left it in the last seven days and what is on hand
+    is below one day's average outflow (a seventh of that week's)."""
+    return (week_outflow > 0) & (held < week_outflow / LOW_WINDOW.days)
+
+
+def van_is_low(held: Any, largest_pack: Any) -> Any:
+    """A product on a van is low when it holds less than two of the product's largest pack (a pack of 1
+    when the product has no larger pack). Callers add their own "the van has some of it" condition."""
+    return held < VAN_LOW_PACKS * largest_pack
 
 
 def lock_warehouse(session: Session, warehouse_id: UUID) -> Warehouse:
@@ -25,6 +50,12 @@ def lock_warehouse(session: Session, warehouse_id: UUID) -> Warehouse:
     if warehouse is None:
         raise NotFoundError("Warehouse not found.")
     return warehouse
+
+
+def ensure_accepts_stock(warehouse: Warehouse, field: str) -> None:
+    """A switched-off warehouse takes no more stock; it may still be emptied or corrected."""
+    if not warehouse.is_active:
+        raise UnprocessableError(f"{warehouse.name} is switched off.", code="inactive_warehouse", field=field)
 
 
 def on_hand(

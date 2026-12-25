@@ -20,6 +20,7 @@ from tandaza.modules.catalog.models import Product, ProductUnit
 from tandaza.modules.catalog.schemas import ProductRef
 from tandaza.modules.customers.schemas import CustomerRef
 from tandaza.modules.geography.models import Route
+from tandaza.modules.inventory import service as inventory
 from tandaza.modules.inventory.models import StockEntry, StockEntryType, Warehouse, WarehouseKind
 from tandaza.modules.inventory.schemas import WarehouseRef
 from tandaza.modules.org.models import Tenant, User
@@ -230,7 +231,7 @@ def vans_on(session: Session, user: User, day: date) -> list[s.VanToday]:
             carried = max(opening, ZERO) + loaded_today
             on_hand += max(now, ZERO)
             loaded += carried
-            if carried > 0 and now < 2 * largest_pack.get(product_id, Decimal(1)):
+            if carried > 0 and inventory.van_is_low(now, largest_pack.get(product_id, Decimal(1))):
                 low += 1
             if loaded_at is not None and (first_load is None or loaded_at < first_load):
                 first_load = loaded_at
@@ -314,23 +315,15 @@ def attention(session: Session, user: User) -> s.Attention:
 
     low_stock: list[s.LowStock] | None = None
     if user.can(P.INVENTORY_VIEW):
-        quantity = StockEntry.quantity
-        on_hand = func.sum(quantity)
-        left_in_week = func.coalesce(
-            func.sum(
-                case(
-                    ((quantity < 0) & (StockEntry.occurred_at >= now - timedelta(days=7)), -quantity), else_=0
-                )
-            ),
-            0,
-        )
-        daily_need = left_in_week / 7
+        on_hand = func.sum(StockEntry.quantity)
+        left_in_week = inventory.outflow_since(now - inventory.LOW_WINDOW)
+        daily_need = left_in_week / inventory.LOW_WINDOW.days
         rows = session.execute(
             select(StockEntry.warehouse_id, StockEntry.product_id, on_hand, daily_need)
             .join(Warehouse, Warehouse.id == StockEntry.warehouse_id)
             .where(Warehouse.kind == WarehouseKind.WAREHOUSE, Warehouse.is_active)
             .group_by(StockEntry.warehouse_id, StockEntry.product_id)
-            .having((left_in_week > 0) & (on_hand < daily_need))
+            .having(inventory.warehouse_is_low(on_hand, left_in_week))
             .order_by(on_hand / daily_need, StockEntry.product_id)
             .limit(5)
         ).all()

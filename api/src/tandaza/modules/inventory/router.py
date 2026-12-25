@@ -1,10 +1,12 @@
 import uuid
+from collections.abc import Sequence
+from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Response
-from sqlalchemy import Subquery, case, func, select
+from fastapi import APIRouter, Query, Response
+from sqlalchemy import Subquery, case, false, func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session, selectinload
 
@@ -27,8 +29,9 @@ from tandaza.core.schemas import MAX_QUANTITY, Page
 from tandaza.modules.catalog.models import Product, ProductUnit
 from tandaza.modules.inventory import schemas as s
 from tandaza.modules.inventory import service
-from tandaza.modules.inventory.models import StockEntry, StockEntryType, Warehouse
+from tandaza.modules.inventory.models import StockEntry, StockEntryType, Warehouse, WarehouseKind
 from tandaza.modules.org.service import day_range
+from tandaza.modules.sales.models import Order
 
 router = APIRouter(prefix="/inventory", tags=["inventory"])
 
@@ -123,6 +126,41 @@ def _existing_entries(session: Session, reference_type: str, reference_id: UUID)
     )
 
 
+def _entry_reads(session: Session, entries: Sequence[StockEntry]) -> list[s.StockEntryRead]:
+    """Entries with their base unit and, for a sale, the order's number: two grouped queries however
+    many entries there are."""
+    if not entries:
+        return []
+    base_units = {
+        product_id: name
+        for product_id, name in session.execute(
+            select(ProductUnit.product_id, ProductUnit.name).where(
+                ProductUnit.factor == 1, ProductUnit.product_id.in_({e.product_id for e in entries})
+            )
+        ).all()
+    }
+    order_ids = {e.reference_id for e in entries if e.reference_type == "order"}
+    numbers = {
+        order_id: number
+        for order_id, number in session.execute(
+            select(Order.id, Order.number).where(Order.id.in_(order_ids))
+        ).all()
+    }
+    own = s.StockEntryRead.model_fields.keys() - {"base_unit", "reference_number"}
+    return [
+        s.StockEntryRead.model_validate(
+            {
+                **{name: getattr(entry, name) for name in own},
+                "base_unit": base_units.get(entry.product_id, "unit"),
+                "reference_number": numbers.get(entry.reference_id)
+                if entry.reference_type == "order"
+                else None,
+            }
+        )
+        for entry in entries
+    ]
+
+
 @router.post(
     "/entries",
     response_model=s.StockEntryRead,
@@ -141,12 +179,15 @@ def create_stock_entry(
         lock_on(session, f"stock:{payload.id}")  # a retry that overlaps the first request waits for it
         if existing := _existing_entries(session, "manual", payload.id):
             response.status_code = 200
-            return existing[0]
+            return _entry_reads(session, existing)[0]
 
-    if session.get(Warehouse, payload.warehouse_id) is None:
+    warehouse = session.get(Warehouse, payload.warehouse_id)
+    if warehouse is None:
         raise UnprocessableError(
             "That warehouse does not exist.", code="unknown_reference", field="warehouse_id"
         )
+    if payload.entry_type == StockEntryType.RECEIPT:
+        service.ensure_accepts_stock(warehouse, "warehouse_id")
     if session.get(Product, payload.product_id) is None:
         raise UnprocessableError("That product does not exist.", code="unknown_reference", field="product_id")
     quantity = _in_base_units(session, payload.product_id, payload.product_unit_id, payload.quantity)
@@ -166,7 +207,59 @@ def create_stock_entry(
         note=payload.note,
         occurred_at=payload.occurred_at,
     )
-    return entries[0]
+    return _entry_reads(session, entries)[0]
+
+
+@router.post(
+    "/receipts",
+    response_model=list[s.StockEntryRead],
+    status_code=201,
+    responses={
+        200: {
+            "model": list[s.StockEntryRead],
+            "description": "This id was already recorded; the stored entries",
+        }
+    },
+    dependencies=MANAGE,
+    operation_id="receive_stock",
+)
+def receive_stock(
+    payload: s.StockReceipt, session: TenantSession, user: CurrentUser, response: Response
+) -> Any:
+    """Record a delivery of several products as one document. Sending the same `id` again changes nothing."""
+    if payload.id is not None:
+        lock_on(session, f"stock:{payload.id}")
+        if existing := _existing_entries(session, "manual", payload.id):
+            response.status_code = 200
+            return _entry_reads(session, existing)
+
+    warehouse = session.get(Warehouse, payload.warehouse_id)
+    if warehouse is None:
+        raise UnprocessableError(
+            "That warehouse does not exist.", code="unknown_reference", field="warehouse_id"
+        )
+    service.ensure_accepts_stock(warehouse, "warehouse_id")
+    quantities: dict[UUID, Decimal] = {}
+    for index, line in enumerate(payload.lines):
+        if session.get(Product, line.product_id) is None:
+            raise UnprocessableError(
+                "That product does not exist.", code="unknown_reference", field=f"lines.{index}.product_id"
+            )
+        quantities[line.product_id] = _in_base_units(
+            session, line.product_id, line.product_unit_id, line.quantity, index
+        )
+    entries = service.post_entries(
+        session,
+        warehouse_id=payload.warehouse_id,
+        quantities=quantities,
+        entry_type=StockEntryType.RECEIPT,
+        user_id=user.id,
+        reference_type="manual",
+        reference_id=payload.id or uuid.uuid7(),
+        note=payload.note,
+        occurred_at=payload.occurred_at,
+    )
+    return _entry_reads(session, entries)
 
 
 @router.post(
@@ -187,13 +280,14 @@ def create_transfer(
         lock_on(session, f"stock:{payload.id}")
         if existing := _existing_entries(session, "transfer", payload.id):
             response.status_code = 200
-            return s.TransferRead(
-                id=payload.id, entries=[s.StockEntryRead.model_validate(e) for e in existing]
-            )
+            return s.TransferRead(id=payload.id, entries=_entry_reads(session, existing))
 
     for field in ("from_warehouse_id", "to_warehouse_id"):
         if session.get(Warehouse, getattr(payload, field)) is None:
             raise UnprocessableError("That warehouse does not exist.", code="unknown_reference", field=field)
+    destination = session.get(Warehouse, payload.to_warehouse_id)
+    assert destination is not None  # noqa: S101  (checked just above)
+    service.ensure_accepts_stock(destination, "to_warehouse_id")
     quantities: dict[UUID, Decimal] = {}
     for index, line in enumerate(payload.lines):
         if session.get(Product, line.product_id) is None:
@@ -214,7 +308,7 @@ def create_transfer(
         transfer_id=transfer_id,
         note=payload.note,
     )
-    return s.TransferRead(id=transfer_id, entries=[s.StockEntryRead.model_validate(e) for e in entries])
+    return s.TransferRead(id=transfer_id, entries=_entry_reads(session, entries))
 
 
 @router.get(
@@ -226,6 +320,7 @@ def list_stock_entries(
     warehouse_id: UUID | None = None,
     product_id: UUID | None = None,
     entry_type: StockEntryType | None = None,
+    reference_id: UUID | None = None,
     date_from: DayFilter = None,
     date_to: DayFilter = None,
     limit: Limit = 50,
@@ -241,12 +336,15 @@ def list_stock_entries(
         stmt = stmt.where(StockEntry.product_id == product_id)
     if entry_type is not None:
         stmt = stmt.where(StockEntry.entry_type == entry_type)
+    if reference_id is not None:
+        stmt = stmt.where(StockEntry.reference_id == reference_id)
     start, end = day_range(session, user.tenant_id, date_from, date_to)
     if start is not None:
         stmt = stmt.where(StockEntry.occurred_at >= start)
     if end is not None:
         stmt = stmt.where(StockEntry.occurred_at < end)
-    return paginate(session, stmt, limit, offset)
+    page = paginate(session, stmt, limit, offset)
+    return Page(items=_entry_reads(session, page.items), total=page.total, limit=limit, offset=offset)
 
 
 @router.get(
@@ -261,12 +359,28 @@ def list_stock_balances(
     product_id: UUID | None = None,
     q: Search = None,
     include_zero: bool = False,
+    low_only: Annotated[
+        bool,
+        Query(
+            description="Only stock that is running low (see `low`). Sold-out rows count, so "
+            "`include_zero` makes no difference."
+        ),
+    ] = False,
     limit: Limit = 50,
     offset: Offset = 0,
 ) -> Any:
     """Stock on hand per warehouse and product, in base units."""
     quantity = func.sum(StockEntry.quantity)
     base, pack = _base_units(), _largest_packs()
+    week_outflow = service.outflow_since(datetime.now(UTC) - service.LOW_WINDOW)
+    low = case(
+        (~Warehouse.is_active, false()),
+        (
+            Warehouse.kind == WarehouseKind.VAN,
+            (quantity > 0) & service.van_is_low(quantity, func.coalesce(pack.c.pack_factor, 1)),
+        ),
+        else_=service.warehouse_is_low(quantity, week_outflow),
+    )
     stmt = (
         select(
             Warehouse.id.label("warehouse_id"),
@@ -281,6 +395,7 @@ def list_stock_balances(
             # So a screen can say "107 cartons and 10 packets" without doing the division itself.
             func.floor(func.greatest(quantity, 0) / pack.c.pack_factor).label("whole_packs"),
             func.mod(func.greatest(quantity, 0), pack.c.pack_factor).label("loose"),
+            low.label("low"),
         )
         .join(Warehouse, Warehouse.id == StockEntry.warehouse_id)
         .join(Product, Product.id == StockEntry.product_id)
@@ -295,7 +410,9 @@ def list_stock_balances(
         stmt = stmt.where(StockEntry.product_id == product_id)
     if q:
         stmt = stmt.where(search_filter([Product.name, Product.sku], q))
-    if not include_zero:
+    if low_only:
+        stmt = stmt.having(low)
+    elif not include_zero:
         stmt = stmt.having(quantity != 0)
     return paginate_rows(session, stmt, s.StockBalanceRead, limit, offset)
 
@@ -312,6 +429,8 @@ def list_stock_movement(
     date_from: Day,
     date_to: Day,
     warehouse_id: UUID | None = None,
+    product_id: UUID | None = None,
+    q: Search = None,
     limit: Limit = 50,
     offset: Offset = 0,
 ) -> Any:
@@ -349,4 +468,8 @@ def list_stock_movement(
     )
     if warehouse_id is not None:
         stmt = stmt.where(StockEntry.warehouse_id == warehouse_id)
+    if product_id is not None:
+        stmt = stmt.where(StockEntry.product_id == product_id)
+    if q:
+        stmt = stmt.where(search_filter([Product.name, Product.sku], q))
     return paginate_rows(session, stmt, s.StockMovementRead, limit, offset)
