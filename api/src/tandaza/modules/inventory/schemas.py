@@ -60,8 +60,12 @@ class StockEntryRead(ReadSchema):
     product: ProductRef
     quantity: QuantityOut = Field(description="In the product's base unit. Positive in, negative out.")
     entry_type: StockEntryType
+    base_unit: str = Field(description="What the quantity is counted in, e.g. Packet")
     reference_type: str = Field(description="What caused it: order, transfer or manual")
     reference_id: UUID
+    reference_number: str | None = Field(
+        description="The order's number, e.g. SO-000127, when the entry came from a sale; otherwise null"
+    )
     note: str | None
     occurred_at: datetime
     created_by_id: UUID
@@ -88,6 +92,31 @@ class StockEntryCreate(Schema):
             raise ValueError("quantity cannot be zero")
         if self.quantity < 0 and self.entry_type != StockEntryType.ADJUSTMENT:
             raise ValueError("only an adjustment can remove stock")
+        return self
+
+
+class ReceiptLine(Schema):
+    product_id: UUID
+    product_unit_id: UUID | None = Field(
+        default=None, description="The pack the quantity is counted in. Omit for the base unit."
+    )
+    quantity: PositiveQuantity
+
+
+class StockReceipt(Schema):
+    """A delivery: several products received into one warehouse as one document."""
+
+    id: UUID | None = Field(default=None, description="Supply your own id to make a retry safe.")
+    warehouse_id: UUID
+    occurred_at: HappenedAt | None = None
+    note: Note | None = None
+    lines: list[ReceiptLine] = Field(min_length=1, max_length=200)
+
+    @model_validator(mode="after")
+    def one_line_per_product(self) -> Self:
+        products = [line.product_id for line in self.lines]
+        if len(set(products)) != len(products):
+            raise ValueError("each product may appear on one line only; add the quantities together")
         return self
 
 
@@ -130,6 +159,16 @@ class StockBalanceRead(ReadSchema):
     sku: str
     product_name: str
     quantity: QuantityOut = Field(description="On hand, in the base unit")
+    low: bool = Field(
+        description=(
+            "Running low, by the rule the home screen uses. Only for an active warehouse. In a warehouse "
+            "(kind warehouse): something left it in the last 7 days and what is on hand is below one day's "
+            "average outflow (a seventh of the last 7 days' outflow). On a van: some is on board but less "
+            "than two of the product's largest pack (the base unit if it has no larger pack). The home "
+            "screen's van count also needs the van to have carried the product today; this list has no "
+            "'today', so it judges the stock as it stands now."
+        )
+    )
     base_unit: str = Field(description="What the quantity is counted in, e.g. Packet")
     pack_unit: str | None = Field(description="The product's largest pack, e.g. Carton, if it has one")
     pack_factor: QuantityOut | None = Field(description="Base units in that pack")
