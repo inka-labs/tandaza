@@ -1,0 +1,302 @@
+// Things that float above the page: a dialog, a menu, a picker, and the messages that confirm an
+// action. Built on Radix so focus, the Escape key and screen readers behave as people expect.
+
+import { Command } from "cmdk";
+import { Check, ChevronDown, X } from "lucide-react";
+import { DropdownMenu, Popover, Dialog as RadixDialog } from "radix-ui";
+import { useEffect, useRef, useState } from "react";
+import { Toaster, toast } from "sonner";
+import { type Content, cn } from "@/ui/cn";
+import { problemText } from "@/ui/layout";
+
+interface DialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  /** A sentence under the title saying what will happen. */
+  description?: Content;
+  /** The buttons: the action first, then the way out. */
+  footer?: Content;
+  children?: Content;
+}
+
+/**
+ * For a decision that needs a reason or a second look: rejecting a payment. Not for forms, which
+ * are pages. It takes the focus, and Escape or the close button gives it back.
+ */
+export function Dialog({ open, onOpenChange, title, description, footer, children }: DialogProps) {
+  return (
+    <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
+      <RadixDialog.Portal>
+        <RadixDialog.Overlay className="fixed inset-0 z-40 bg-carbon-deep/45" />
+        <RadixDialog.Content
+          className={cn(
+            "fixed top-1/2 left-1/2 z-50 w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2",
+            "max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-lg border border-rule bg-page p-5 shadow-float",
+          )}
+        >
+          <div className="mb-4 flex items-start justify-between gap-4">
+            <div>
+              <RadixDialog.Title className="text-xl font-bold">{title}</RadixDialog.Title>
+              {description ? (
+                <RadixDialog.Description className="mt-1 text-ink-2">{description}</RadixDialog.Description>
+              ) : null}
+            </div>
+            <RadixDialog.Close
+              aria-label="Close"
+              className="-mt-1 -mr-1 inline-flex size-9 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-hover hover:text-ink"
+            >
+              <X aria-hidden="true" className="size-5" />
+            </RadixDialog.Close>
+          </div>
+          {children}
+          {footer ? <div className="mt-5 flex flex-wrap items-center gap-3">{footer}</div> : null}
+        </RadixDialog.Content>
+      </RadixDialog.Portal>
+    </RadixDialog.Root>
+  );
+}
+
+export interface MenuItem {
+  label: string;
+  onSelect: () => void;
+  /** For an item that undoes or removes. */
+  danger?: boolean;
+}
+
+interface MenuProps {
+  /** The button that opens the menu. */
+  trigger: Content;
+  /** A few quiet lines above the items: who or what the menu is about. */
+  heading?: Content;
+  items: MenuItem[];
+  /** Which edge of the trigger the menu lines up with. */
+  align?: "start" | "end";
+}
+
+/** A short list of actions behind a button. To go to a page, call `navigate` in `onSelect`. */
+export function Menu({ trigger, heading, items, align = "end" }: MenuProps) {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align={align}
+          sideOffset={6}
+          className="z-50 min-w-52 rounded-lg border border-rule bg-page p-1 text-ink shadow-float"
+        >
+          {heading ? (
+            <DropdownMenu.Label className="mb-1 border-b border-rule px-3 pt-2 pb-3 text-sm text-ink-2">
+              {heading}
+            </DropdownMenu.Label>
+          ) : null}
+          {items.map((item) => (
+            <DropdownMenu.Item
+              key={item.label}
+              onSelect={item.onSelect}
+              className={cn(
+                "flex h-10 cursor-pointer items-center rounded-md px-3 font-medium outline-none select-none",
+                "data-highlighted:bg-carbon-wash",
+                item.danger && "text-ink-red data-highlighted:bg-ink-red-wash",
+              )}
+            >
+              {item.label}
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+export interface PickerOption {
+  id: string;
+  label: string;
+  /** A second, quieter line: a customer's code, a product's pack. */
+  hint?: string;
+}
+
+interface PickerProps {
+  /** The record chosen, or null. */
+  value: PickerOption | null;
+  onChange: (value: PickerOption | null) => void;
+  /** Ask the server for records matching what was typed. Called with "" when the picker opens. */
+  search: (query: string) => Promise<PickerOption[]>;
+  /** Shown on the button while nothing is chosen: "Choose a customer". */
+  placeholder: string;
+  /** Shown in the search field: "Type a name or code". */
+  searchPlaceholder?: string;
+  disabled?: boolean;
+  /** Set by <Field>. `required` is taken so <Field> can pass it; the API says when a choice is missing. */
+  id?: string;
+  required?: boolean;
+  "aria-describedby"?: string;
+  "aria-invalid"?: boolean;
+}
+
+/**
+ * Choose one record from a list too long to load whole: a customer, a product. It opens a search
+ * field and asks the server as the user types.
+ */
+export function Picker({
+  value,
+  onChange,
+  search,
+  placeholder,
+  searchPlaceholder = "Type to search",
+  disabled = false,
+  id,
+  required: _required,
+  ...aria
+}: PickerProps) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [options, setOptions] = useState<PickerOption[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  // The newest search function, so a page can pass an inline one without restarting the search.
+  const latest = useRef(search);
+  useEffect(() => {
+    latest.current = search;
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    let current = true;
+    setFailed(false);
+    const timer = window.setTimeout(
+      () => {
+        latest
+          .current(query.trim())
+          .then((found) => {
+            if (current) setOptions(found);
+          })
+          .catch(() => {
+            if (current) setFailed(true);
+          });
+      },
+      query ? 250 : 0,
+    );
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+  }, [open, query]);
+
+  function choose(option: PickerOption) {
+    onChange(option);
+    setOpen(false);
+    setQuery("");
+  }
+
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger
+        id={id}
+        disabled={disabled}
+        {...aria}
+        className={cn(
+          "flex h-10 w-full items-center justify-between gap-2 rounded-md border border-edge bg-page px-3 text-left text-base",
+          "transition-colors duration-150 ease-out hover:border-ink-2",
+          "disabled:cursor-not-allowed disabled:bg-hover disabled:text-ink-2",
+          "aria-invalid:border-ink-red aria-invalid:bg-ink-red-wash",
+        )}
+      >
+        <span className={cn("truncate", !value && "text-ink-2")}>{value ? value.label : placeholder}</span>
+        <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-ink-2" />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="start"
+          sideOffset={6}
+          className="z-50 w-(--radix-popover-trigger-width) min-w-64 rounded-lg border border-rule bg-page shadow-float"
+        >
+          <Command shouldFilter={false} label={placeholder}>
+            <Command.Input
+              value={query}
+              onValueChange={setQuery}
+              placeholder={searchPlaceholder}
+              className="h-10 w-full border-b border-rule bg-transparent px-3 text-base outline-none placeholder:text-ink-2"
+            />
+            <Command.List className="max-h-64 overflow-y-auto p-1">
+              {failed ? (
+                <p className="px-3 py-3 text-sm text-ink-red">
+                  The list could not be loaded. Type again to retry.
+                </p>
+              ) : options === null ? (
+                <Command.Loading>
+                  <p className="px-3 py-3 text-sm text-ink-2">Searching</p>
+                </Command.Loading>
+              ) : (
+                <>
+                  <Command.Empty className="px-3 py-3 text-sm text-ink-2">Nothing matches.</Command.Empty>
+                  {options.map((option) => (
+                    <Command.Item
+                      key={option.id}
+                      value={option.id}
+                      onSelect={() => choose(option)}
+                      className="flex min-h-10 cursor-pointer items-center gap-2 rounded-md px-3 py-1.5 data-[selected=true]:bg-carbon-wash"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium">{option.label}</span>
+                        {option.hint ? (
+                          <span className="block truncate text-sm text-ink-2">{option.hint}</span>
+                        ) : null}
+                      </span>
+                      {value?.id === option.id ? (
+                        <Check aria-hidden="true" className="size-4 shrink-0 text-carbon" />
+                      ) : null}
+                    </Command.Item>
+                  ))}
+                </>
+              )}
+            </Command.List>
+          </Command>
+          {value ? (
+            <button
+              type="button"
+              onClick={() => {
+                onChange(null);
+                setOpen(false);
+              }}
+              className="flex h-10 w-full items-center border-t border-rule px-4 text-sm font-semibold text-carbon hover:bg-hover"
+            >
+              Clear the choice
+            </button>
+          ) : null}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+/** Short messages that confirm an action or report a failure, in the corner of the screen. */
+export const notify = {
+  /** Say what was done: "Payment recorded". No "successfully". */
+  done(message: string): void {
+    toast.success(message);
+  },
+  /** Say what went wrong, in the API's words when it gave any. */
+  problem(error: unknown): void {
+    toast.error(problemText(error));
+  },
+};
+
+/** Where the messages from `notify` appear. Mounted once, by the app. */
+export function Notifications() {
+  return (
+    <Toaster
+      position="bottom-right"
+      gap={8}
+      toastOptions={{
+        unstyled: true,
+        classNames: {
+          toast:
+            "flex w-88 max-w-[calc(100vw-2rem)] items-start gap-3 rounded-lg border border-rule bg-page px-4 py-3 font-medium text-ink shadow-float",
+          icon: "mt-0.5 shrink-0",
+          success: "[&_[data-icon]]:text-ink-green",
+          error: "[&_[data-icon]]:text-ink-red",
+        },
+      }}
+    />
+  );
+}

@@ -1,0 +1,274 @@
+// The frame every page is built in: its heading, its panels, and what it shows when there is
+// nothing to show or something has gone wrong.
+
+import { ArrowLeft, RotateCw, SlidersHorizontal } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Link } from "react-router";
+import { ApiError } from "@/api/http";
+import { Button, LinkButton } from "@/ui/Button";
+import { type Content, cn } from "@/ui/cn";
+
+interface PageProps {
+  /** The page's name: its h1 and the browser tab's title. */
+  title: string;
+  /** A quiet line beside the title: the date, "Amounts in KSh", a count. */
+  meta?: Content;
+  /** The page's own actions, on the right. The primary one, if any, first. */
+  actions?: Content;
+  /** Where this page came from, for pages reached from a list. */
+  back?: { to: string; label: string };
+  /** "form" keeps a form to a readable width; "wide" (the default) is for lists and documents. */
+  width?: "wide" | "form";
+  children: Content;
+}
+
+export function Page({ title, meta, actions, back, width = "wide", children }: PageProps) {
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    document.title = `${title} · Tandaza`;
+  }, [title]);
+
+  // Move focus to the heading when a page opens, so the keyboard and screen readers start at the
+  // top of the new page and not wherever the last one left them. Once only: a title that arrives
+  // later (a customer's name, once loaded) must not pull the focus back from where it has gone.
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+  }, []);
+
+  return (
+    <div
+      className={cn(
+        "mx-auto w-full px-4 pt-6 pb-16 sm:px-6",
+        width === "form" ? "max-w-3xl" : "max-w-[1440px]",
+      )}
+    >
+      {back ? (
+        <Link
+          to={back.to}
+          className="mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-carbon no-underline hover:underline"
+        >
+          <ArrowLeft aria-hidden="true" className="size-4" />
+          {back.label}
+        </Link>
+      ) : null}
+      <header className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1">
+          <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold tracking-[-0.01em]">
+            {title}
+          </h1>
+          {meta ? <p className="text-sm text-ink-2">{meta}</p> : null}
+        </div>
+        {actions ? <div className="flex flex-wrap items-center gap-3">{actions}</div> : null}
+      </header>
+      {children}
+    </div>
+  );
+}
+
+interface PanelProps {
+  title?: Content;
+  actions?: Content;
+  /** No inner padding: for a table, which brings its own. */
+  flush?: boolean;
+  className?: string;
+  children: Content;
+}
+
+/** A white page on the paper ground. Panels sit side by side or stacked; they are never nested. */
+export function Panel({ title, actions, flush = false, className, children }: PanelProps) {
+  return (
+    <section className={cn("overflow-hidden rounded-lg border border-rule bg-page", className)}>
+      {title || actions ? (
+        <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-rule px-4 py-2">
+          {title ? <h2 className="text-lg font-bold">{title}</h2> : <span />}
+          {actions ? <div className="flex items-center gap-3 text-sm">{actions}</div> : null}
+        </div>
+      ) : null}
+      <div className={flush ? undefined : "p-4"}>{children}</div>
+    </section>
+  );
+}
+
+interface FilterBarProps {
+  /** The search box, which stays in view at every width. */
+  search?: Content;
+  /** How many of the filters are set, so a narrow screen can say so while they are folded away. */
+  active?: number;
+  className?: string;
+  /** The other filters: selects, dates, pickers, each in a <Field> for its label. */
+  children?: Content;
+}
+
+/**
+ * The row of filters above a list. Controls keep their natural width. On a narrow screen the search
+ * box stays and the rest fold away behind a "Filters" button, so the list is not pushed off the screen.
+ */
+export function FilterBar({ search, active = 0, className, children }: FilterBarProps) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={cn("mb-4 flex flex-wrap items-end gap-3", className)}>
+      {search}
+      {children ? (
+        <>
+          <Button
+            className="md:hidden"
+            aria-expanded={open}
+            aria-controls={id}
+            onClick={() => setOpen((now) => !now)}
+            icon={<SlidersHorizontal aria-hidden="true" className="size-4" />}
+          >
+            {active > 0 ? `Filters (${active})` : "Filters"}
+          </Button>
+          {/* On a wide screen this wrapper is not a box at all, and its controls sit in the row above. */}
+          <div
+            id={id}
+            className={cn(
+              "md:contents max-md:w-full max-md:flex-wrap max-md:items-end max-md:gap-3",
+              open ? "max-md:flex" : "max-md:hidden",
+            )}
+          >
+            {children}
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+interface EmptyProps {
+  /** What is not here yet: "No orders yet". */
+  title: string;
+  /** What belongs here and how the first one arrives. */
+  children?: Content;
+  action?: Content;
+}
+
+/** What a list shows when it has nothing: what belongs here, and how to add the first one. */
+export function Empty({ title, children, action }: EmptyProps) {
+  return (
+    <div className="mx-auto flex max-w-md flex-col items-center gap-2 px-4 py-12 text-center">
+      <p className="text-lg font-bold">{title}</p>
+      {children ? <p className="text-ink-2">{children}</p> : null}
+      {action ? <div className="mt-2">{action}</div> : null}
+    </div>
+  );
+}
+
+/** A sentence for something that failed, in the API's words when it gave any. */
+export function problemText(error: unknown): string {
+  if (error instanceof ApiError) return error.detail;
+  return "Something went wrong. Try again, and if it keeps happening, reload the page.";
+}
+
+interface ProblemProps {
+  error: unknown;
+  onRetry?: (() => void) | undefined;
+  className?: string;
+}
+
+/** Something could not be loaded: what the API said, and a way to try again. */
+export function Problem({ error, onRetry, className }: ProblemProps) {
+  return (
+    <div
+      role="alert"
+      className={cn("mx-auto flex max-w-md flex-col items-center gap-3 px-4 py-10 text-center", className)}
+    >
+      <p className="font-semibold text-ink-red">{problemText(error)}</p>
+      {onRetry ? (
+        <Button size="sm" onClick={onRetry} icon={<RotateCw aria-hidden="true" className="size-4" />}>
+          Try again
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/** A pulsing bar standing in for text that is on its way. */
+export function Skeleton({ className }: { className?: string }) {
+  return <span aria-hidden="true" className={cn("block h-4 animate-pulse rounded-sm bg-rule", className)} />;
+}
+
+interface FactsProps {
+  /** How many columns on a wide screen. One column on a phone whatever is asked. */
+  columns?: 1 | 2 | 3;
+  children: Content;
+}
+
+/** A record's details, as labels with their values. Fill it with <Fact>. */
+export function Facts({ columns = 2, children }: FactsProps) {
+  return (
+    <dl
+      className={cn(
+        "grid gap-x-8 gap-y-4",
+        columns === 2 && "sm:grid-cols-2",
+        columns === 3 && "sm:grid-cols-2 lg:grid-cols-3",
+      )}
+    >
+      {children}
+    </dl>
+  );
+}
+
+/** One detail of a record. With nothing inside, it says "Not set", so an empty value is never a blank. */
+export function Fact({ label, children }: { label: string; children?: Content }) {
+  const empty = children === null || children === undefined || children === "";
+  return (
+    <div className="min-w-0">
+      <dt className="text-sm text-ink-2">{label}</dt>
+      <dd className={cn("break-words", empty ? "text-ink-2" : "font-medium")}>
+        {empty ? "Not set" : children}
+      </dd>
+    </div>
+  );
+}
+
+interface NotFoundPageProps {
+  /** What could not be found: "Customer not found". */
+  title?: string;
+  /** Where to go instead, when the page belongs to a list. */
+  back?: { to: string; label: string };
+  children?: Content;
+}
+
+/**
+ * For an address with nothing behind it: an unknown path, or a record the API answers 404 for
+ * (it does that for another company's records too, so say "not found", never "not allowed").
+ */
+export function NotFoundPage({ title = "Page not found", back, children }: NotFoundPageProps) {
+  return (
+    <Page title={title} {...(back ? { back } : {})}>
+      <p className="mb-5 max-w-[60ch] text-ink-2">
+        {children ??
+          "There is nothing at this address. The link may be wrong, or the record may have been removed."}
+      </p>
+      <LinkButton to={back?.to ?? "/"}>
+        {back ? `Back to ${back.label.toLowerCase()}` : "Go to Today"}
+      </LinkButton>
+    </Page>
+  );
+}
+
+/**
+ * For a page the signed-in person's role may not open. Pages check with `useCan()` before asking the
+ * API for anything, and show this in place of themselves. It is the same on every page.
+ */
+export function NoAccessPage() {
+  return (
+    <Page title="Your role cannot open this page">
+      <p className="mb-5 max-w-[60ch] text-ink-2">
+        If you need it for your work, ask your company's administrator to change what your role allows.
+      </p>
+      <LinkButton to="/">Go to Today</LinkButton>
+    </Page>
+  );
+}
+
+/**
+ * Whether a record (a customer, a product, a van, a person) is in use or switched off. Not a stamp:
+ * stamps are for what was decided about a document. A switched-off record says so in plain words.
+ */
+export function InUse({ active }: { active: boolean }) {
+  return active ? <span>Active</span> : <span className="text-ink-2">Switched off</span>;
+}

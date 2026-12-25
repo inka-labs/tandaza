@@ -1,0 +1,186 @@
+/*
+ * The design tokens and the few global rules. Everything else is utility classes on components in
+ * src/ui. The look is "Duplicate Book": a carbon-blue bar over a paper ground with white pages,
+ * document numbers in serial red, copy tints for whose desk a row belongs to, and status as a stamp.
+ */
+@import "tailwindcss";
+@import "@fontsource-variable/atkinson-hyperlegible-next/wght.css";
+@import "@fontsource-variable/atkinson-hyperlegible-mono/wght.css";
+
+@theme {
+  /* Only these colours exist. Tailwind's default palette is switched off so a stray "blue-500"
+     produces nothing instead of an off-palette screen. */
+  --color-*: initial;
+  --color-white: #ffffff;
+
+  /* Carbon: the bar across the top, and primary buttons. */
+  --color-carbon: #1f2552;
+  --color-carbon-deep: #151a3d;
+  --color-carbon-soft: #c9cce8; /* secondary text on carbon: tinted from it, never grey */
+  --color-carbon-line: #434a82; /* edges on carbon */
+  --color-carbon-field: #2a3266; /* the ground of a field on carbon */
+  --color-carbon-wash: #eceef8; /* a faint carbon tint: selected rows, soft button hover */
+
+  /* Paper is the ground; pages (tables, panels) are white. */
+  --color-paper: #fbfbf9;
+  --color-page: #ffffff;
+  --color-hover: #f4f4f0;
+
+  --color-ink: #1b1d2a;
+  --color-ink-2: #565a6e; /* secondary text: 6.9:1 on white */
+  --color-rule: #dddcd6; /* hairlines between rows and around pages */
+  --color-edge: #8b8d9b; /* the edge of a control: 3.3:1 on white */
+
+  /* Document numbers, and nothing else. */
+  --color-serial: #c8102e;
+
+  /* Copy tints: whose desk a row belongs to. */
+  --color-copy-pink: #f9dce1; /* accounts */
+  --color-copy-pink-deep: #f3c9d0;
+  --color-copy-yellow: #fbf0b8; /* stores */
+  --color-copy-yellow-deep: #f5e596;
+
+  /* Stamp inks. */
+  --color-ink-violet: #5b3fa6;
+  --color-ink-green: #1e7a4b;
+  --color-ink-red: #c0281f;
+  --color-ink-red-wash: #fbeceb;
+
+  --font-sans: "Atkinson Hyperlegible Next Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Atkinson Hyperlegible Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* One fixed scale; product screens do not use fluid type. Nothing under 12px. */
+  --text-*: initial;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.1rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.3rem;
+  --text-base: 0.9375rem;
+  --text-base--line-height: 1.45rem;
+  --text-lg: 1.0625rem;
+  --text-lg--line-height: 1.5rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.6rem;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 2.1rem;
+  --text-3xl: 2rem;
+  --text-3xl--line-height: 2.3rem;
+
+  --radius-*: initial;
+  --radius-sm: 4px; /* stamps */
+  --radius-md: 6px; /* controls */
+  --radius-lg: 8px; /* pages and panels */
+  --radius-full: 999px;
+
+  --shadow-*: initial;
+  /* Only things that float above the page cast a shadow, and it falls downwards. */
+  --shadow-float: 0 1px 2px rgb(27 29 42 / 0.08), 0 10px 28px rgb(27 29 42 / 0.16);
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --animate-stamp: stamp-land 180ms var(--ease-out) both;
+  --animate-pulse: pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes stamp-land {
+  from {
+    opacity: 0.6;
+    scale: 1.12;
+    rotate: -5deg;
+  }
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    scrollbar-color: var(--color-edge) var(--color-paper);
+  }
+
+  body {
+    min-height: 100dvh;
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+    font-variant-numeric: tabular-nums;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    accent-color: var(--color-carbon);
+    caret-color: var(--color-carbon);
+  }
+
+  ::selection {
+    background: var(--color-copy-yellow);
+    color: var(--color-ink);
+  }
+
+  /* One focus ring everywhere: thick enough to see, offset so it never hides what it surrounds. */
+  :focus-visible {
+    outline: 3px solid var(--color-carbon);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+  }
+
+  /* On the carbon bar the ring is the stores' yellow, the one colour that stands out there. */
+  .on-carbon :focus-visible {
+    outline-color: var(--color-copy-yellow);
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  /* Headings take focus when a page opens, so a screen reader starts there; they are not controls. */
+  h1:focus {
+    outline: none;
+  }
+
+  a {
+    text-underline-offset: 3px;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  /* Browsers style these on their own; bring them into the palette. */
+  input[type="search"]::-webkit-search-cancel-button {
+    cursor: pointer;
+  }
+
+  input[type="date"]::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.7;
+  }
+}
+
+@layer components {
+  /* Figures that are data: money, quantities, document numbers, clock times. */
+  .num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+}
+
+/* Outside every layer on purpose: unlayered rules outrank the utility classes, so this needs no
+   !important to switch off whatever motion a component asks for. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms;
+    animation-iteration-count: 1;
+    transition-duration: 0.001ms;
+    scroll-behavior: auto;
+  }
+}

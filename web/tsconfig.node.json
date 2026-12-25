@@ -1,0 +1,24 @@
+{
+  // Node-side code: tool configs, helper scripts and the Playwright tests.
+  "compilerOptions": {
+    "target": "ES2023",
+    // DOM, because browser tests pass functions to the page that use `document` and `localStorage`.
+    "lib": ["ES2023", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["node"],
+    "noEmit": true,
+    "skipLibCheck": true,
+
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitReturns": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "moduleDetection": "force"
+  },
+  "include": ["*.ts", "e2e"]
+}
