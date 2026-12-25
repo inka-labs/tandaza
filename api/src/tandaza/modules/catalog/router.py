@@ -1,0 +1,220 @@
+from typing import Any
+from uuid import UUID
+
+from fastapi import APIRouter
+from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from tandaza.core.crud import (
+    Limit,
+    Offset,
+    Search,
+    check_references,
+    crud_routes,
+    get_or_404,
+    paginate,
+    paginate_rows,
+    search_filter,
+    update_row,
+)
+from tandaza.core.deps import TenantSession, require
+from tandaza.core.errors import UnprocessableError
+from tandaza.core.permissions import Permission
+from tandaza.core.schemas import Page
+from tandaza.modules.catalog import schemas as s
+from tandaza.modules.catalog.models import PriceList, PriceListItem, Product, ProductCategory, ProductUnit
+
+router = APIRouter(prefix="/catalog", tags=["catalog"])
+
+VIEW = [require(Permission.CATALOG_VIEW)]
+MANAGE = [require(Permission.CATALOG_MANAGE)]
+
+crud_routes(
+    router,
+    "/categories",
+    name="product_categories",
+    singular="product_category",
+    model=ProductCategory,
+    read=s.ProductCategoryRead,
+    create=s.ProductCategoryCreate,
+    update=s.ProductCategoryUpdate,
+    view=Permission.CATALOG_VIEW,
+    manage=Permission.CATALOG_MANAGE,
+    search=[ProductCategory.name],
+    order_by=ProductCategory.name,
+    filters=[ProductCategory.is_active],
+)
+
+# --- products ----------------------------------------------------------------------------------------
+
+
+@router.get("/products", response_model=Page[s.ProductRead], dependencies=VIEW, operation_id="list_products")
+def list_products(
+    session: TenantSession,
+    q: Search = None,
+    category_id: UUID | None = None,
+    is_active: bool | None = None,
+    limit: Limit = 50,
+    offset: Offset = 0,
+) -> Any:
+    stmt = select(Product).order_by(Product.name)
+    if q:
+        stmt = stmt.where(search_filter([Product.name, Product.sku], q))
+    if category_id is not None:
+        stmt = stmt.where(Product.category_id == category_id)
+    if is_active is not None:
+        stmt = stmt.where(Product.is_active == is_active)
+    return paginate(session, stmt, limit, offset)
+
+
+@router.post(
+    "/products",
+    response_model=s.ProductRead,
+    status_code=201,
+    dependencies=MANAGE,
+    operation_id="create_product",
+)
+def create_product(payload: s.ProductCreate, session: TenantSession) -> Any:
+    values = payload.model_dump(exclude={"units"})
+    check_references(session, Product, values)
+    product = Product(**values, units=[ProductUnit(name=u.name, factor=u.factor) for u in payload.units])
+    session.add(product)
+    session.flush()
+    return product
+
+
+@router.get(
+    "/products/{product_id}", response_model=s.ProductRead, dependencies=VIEW, operation_id="read_product"
+)
+def read_product(product_id: UUID, session: TenantSession) -> Any:
+    return get_or_404(session, Product, product_id)
+
+
+@router.patch(
+    "/products/{product_id}", response_model=s.ProductRead, dependencies=MANAGE, operation_id="update_product"
+)
+def update_product(product_id: UUID, payload: s.ProductUpdate, session: TenantSession) -> Any:
+    return update_row(session, get_or_404(session, Product, product_id), payload)
+
+
+@router.post(
+    "/products/{product_id}/units",
+    response_model=s.ProductRead,
+    status_code=201,
+    dependencies=MANAGE,
+    operation_id="add_product_unit",
+)
+def add_product_unit(product_id: UUID, payload: s.ProductUnitInput, session: TenantSession) -> Any:
+    """Add a pack size. A pack's factor is fixed once created, because stock records depend on it."""
+    product = get_or_404(session, Product, product_id)
+    if payload.factor == 1:
+        raise UnprocessableError("The product already has its base unit (factor 1).")
+    if any(u.name.lower() == payload.name.lower() for u in product.units):
+        raise UnprocessableError(f"This product already has a unit called '{payload.name}'.")
+    product.units.append(ProductUnit(name=payload.name, factor=payload.factor))
+    session.flush()
+    session.refresh(product)
+    return product
+
+
+# --- price lists -------------------------------------------------------------------------------------
+
+
+def _clear_default(session: Session) -> None:
+    """Only one price list can be the default, so the current one gives it up first."""
+    session.execute(update(PriceList).where(PriceList.is_default).values(is_default=False))
+
+
+@router.get(
+    "/price-lists", response_model=list[s.PriceListRead], dependencies=VIEW, operation_id="list_price_lists"
+)
+def list_price_lists(session: TenantSession) -> Any:
+    return session.scalars(select(PriceList).order_by(PriceList.name)).all()
+
+
+@router.post(
+    "/price-lists",
+    response_model=s.PriceListRead,
+    status_code=201,
+    dependencies=MANAGE,
+    operation_id="create_price_list",
+)
+def create_price_list(payload: s.PriceListCreate, session: TenantSession) -> Any:
+    if payload.is_default:
+        _clear_default(session)
+    price_list = PriceList(**payload.model_dump())
+    session.add(price_list)
+    session.flush()
+    return price_list
+
+
+@router.patch(
+    "/price-lists/{price_list_id}",
+    response_model=s.PriceListRead,
+    dependencies=MANAGE,
+    operation_id="update_price_list",
+)
+def update_price_list(price_list_id: UUID, payload: s.PriceListUpdate, session: TenantSession) -> Any:
+    price_list = get_or_404(session, PriceList, price_list_id)
+    if payload.is_default and not price_list.is_default:
+        _clear_default(session)
+    return update_row(session, price_list, payload)
+
+
+@router.get(
+    "/price-lists/{price_list_id}/prices",
+    response_model=Page[s.PriceRead],
+    dependencies=VIEW,
+    operation_id="list_prices",
+)
+def list_prices(
+    price_list_id: UUID, session: TenantSession, q: Search = None, limit: Limit = 50, offset: Offset = 0
+) -> Any:
+    get_or_404(session, PriceList, price_list_id)
+    stmt = (
+        select(
+            PriceListItem.product_unit_id,
+            Product.id.label("product_id"),
+            Product.sku,
+            Product.name.label("product_name"),
+            ProductUnit.name.label("unit_name"),
+            PriceListItem.price,
+        )
+        .join(ProductUnit, ProductUnit.id == PriceListItem.product_unit_id)
+        .join(Product, Product.id == ProductUnit.product_id)
+        .where(PriceListItem.price_list_id == price_list_id)
+        .order_by(Product.name, ProductUnit.factor)
+    )
+    if q:
+        stmt = stmt.where(search_filter([Product.name, Product.sku], q))
+    return paginate_rows(session, stmt, s.PriceRead, limit, offset)
+
+
+@router.put(
+    "/price-lists/{price_list_id}/prices",
+    status_code=204,
+    dependencies=MANAGE,
+    operation_id="set_prices",
+)
+def set_prices(price_list_id: UUID, payload: s.PricesUpdate, session: TenantSession) -> None:
+    """Set the price of each listed pack on this price list, adding or replacing as needed."""
+    get_or_404(session, PriceList, price_list_id)
+    unit_ids = {p.product_unit_id for p in payload.prices}
+    known = set(session.scalars(select(ProductUnit.id).where(ProductUnit.id.in_(unit_ids))))
+    if unknown := unit_ids - known:
+        raise UnprocessableError(
+            f"No such product unit: {sorted(map(str, unknown))[0]}.", code="unknown_reference"
+        )
+    rows = [
+        {"price_list_id": price_list_id, "product_unit_id": p.product_unit_id, "price": p.price}
+        for p in {p.product_unit_id: p for p in payload.prices}.values()  # last one wins on repeats
+    ]
+    stmt = insert(PriceListItem)
+    session.execute(
+        stmt.on_conflict_do_update(
+            index_elements=[PriceListItem.price_list_id, PriceListItem.product_unit_id],
+            set_={"price": stmt.excluded.price},
+        ),
+        rows,
+    )

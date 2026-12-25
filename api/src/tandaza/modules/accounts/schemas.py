@@ -1,0 +1,109 @@
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Annotated, Self
+from uuid import UUID
+
+from pydantic import AwareDatetime, Field, model_validator
+
+from tandaza.core.schemas import MoneyOut, PositiveMoney, ReadSchema, Schema
+from tandaza.modules.accounts.models import AccountEntryType, PaymentMethod, PaymentStatus
+
+Note = Annotated[str, Field(max_length=500)]
+Reference = Annotated[str, Field(min_length=1, max_length=100)]
+
+
+class AllocationInput(Schema):
+    order_id: UUID
+    amount: PositiveMoney
+
+
+class PaymentCreate(Schema):
+    """Money collected from a customer, optionally set against specific orders."""
+
+    id: UUID | None = Field(
+        default=None, description="Supply your own id so that a retried upload is harmless."
+    )
+    customer_id: UUID
+    amount: PositiveMoney
+    method: PaymentMethod
+    reference: Reference | None = Field(
+        default=None, description="M-Pesa code, cheque number or bank reference"
+    )
+    maturity_date: date | None = Field(default=None, description="For a post-dated cheque")
+    allocations: list[AllocationInput] = Field(default_factory=list, max_length=100)
+    note: Note | None = None
+    received_at: AwareDatetime | None = Field(
+        default=None, description="When it was collected. Defaults to now."
+    )
+
+    @model_validator(mode="after")
+    def check_payment(self) -> Self:
+        if self.method != PaymentMethod.CASH and not self.reference:
+            raise ValueError(f"a {self.method.value} payment needs its reference")
+        if self.maturity_date is not None and self.method != PaymentMethod.CHEQUE:
+            raise ValueError("maturity_date applies to cheques only")
+        orders = [a.order_id for a in self.allocations]
+        if len(set(orders)) != len(orders):
+            raise ValueError("each order may be allocated to once")
+        if sum((a.amount for a in self.allocations), Decimal("0")) > self.amount:
+            raise ValueError("allocations add up to more than the payment")
+        return self
+
+
+class PaymentReview(Schema):
+    note: Note | None = None
+
+
+class PaymentReject(Schema):
+    note: Annotated[str, Field(min_length=3, max_length=500, description="Why the payment is rejected")]
+
+
+class AllocationRead(ReadSchema):
+    order_id: UUID
+    amount: MoneyOut
+
+
+class PaymentRead(ReadSchema):
+    id: UUID
+    number: str
+    customer_id: UUID
+    amount: MoneyOut
+    method: PaymentMethod
+    reference: str | None
+    maturity_date: date | None
+    status: PaymentStatus
+    received_by: UUID
+    received_at: datetime
+    reviewed_by: UUID | None
+    reviewed_at: datetime | None
+    review_note: str | None
+    note: str | None
+    allocations: list[AllocationRead]
+
+
+class CustomerBalanceRead(ReadSchema):
+    customer_id: UUID
+    code: str
+    name: str
+    balance: MoneyOut = Field(description="Positive: the customer owes. Negative: they have paid ahead.")
+
+
+class OpenInvoiceRead(ReadSchema):
+    order_id: UUID
+    number: str
+    customer_id: UUID
+    customer_name: str
+    ordered_at: datetime
+    total: MoneyOut
+    paid: MoneyOut
+    outstanding: MoneyOut
+
+
+class StatementLineRead(ReadSchema):
+    id: UUID
+    occurred_at: datetime
+    entry_type: AccountEntryType
+    reference_type: str
+    reference_id: UUID
+    amount: MoneyOut
+    balance: MoneyOut = Field(description="The customer's balance after this line")

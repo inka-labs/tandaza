@@ -1,0 +1,122 @@
+from decimal import Decimal
+from typing import Annotated, Self
+from uuid import UUID
+
+from pydantic import Field, model_validator
+
+from tandaza.core.schemas import (
+    Code,
+    MoneyOut,
+    Name,
+    NonNegativeMoney,
+    PercentOut,
+    QuantityOut,
+    ReadSchema,
+    Schema,
+)
+
+TaxRate = Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
+UnitName = Annotated[str, Field(min_length=1, max_length=50)]
+UnitFactor = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=3)]
+Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$", description="ISO 4217 code, e.g. KES")]
+
+
+class ProductCategoryRead(ReadSchema):
+    id: UUID
+    name: str
+    is_active: bool
+
+
+class ProductCategoryCreate(Schema):
+    name: Name
+
+
+class ProductCategoryUpdate(Schema):
+    name: Name | None = None
+    is_active: bool | None = None
+
+
+class ProductUnitRead(ReadSchema):
+    id: UUID
+    name: str
+    factor: QuantityOut
+
+
+class ProductUnitInput(Schema):
+    name: UnitName
+    factor: UnitFactor = Field(description="Base units in this pack. Exactly one unit must have factor 1.")
+
+
+class ProductRead(ReadSchema):
+    id: UUID
+    sku: str
+    name: str
+    category_id: UUID | None
+    tax_rate: PercentOut
+    is_active: bool
+    units: list[ProductUnitRead]
+
+
+class ProductCreate(Schema):
+    sku: Code
+    name: Name
+    category_id: UUID | None = None
+    tax_rate: TaxRate = Decimal("16.00")
+    units: list[ProductUnitInput] = Field(min_length=1, max_length=10)
+
+    @model_validator(mode="after")
+    def one_base_unit_and_unique_names(self) -> Self:
+        if sum(1 for u in self.units if u.factor == 1) != 1:
+            raise ValueError("exactly one unit must have factor 1 (the base unit stock is counted in)")
+        names = [u.name.lower() for u in self.units]
+        if len(set(names)) != len(names):
+            raise ValueError("unit names must be different")
+        return self
+
+
+class ProductUpdate(Schema):
+    sku: Code | None = None
+    name: Name | None = None
+    category_id: UUID | None = None
+    tax_rate: TaxRate | None = None
+    is_active: bool | None = None
+
+
+class PriceListRead(ReadSchema):
+    id: UUID
+    name: str
+    currency: str
+    is_default: bool
+    is_active: bool
+
+
+class PriceListCreate(Schema):
+    name: Name
+    currency: Currency = "KES"
+    is_default: bool = False
+
+
+class PriceListUpdate(Schema):
+    name: Name | None = None
+    is_default: bool | None = None
+    is_active: bool | None = None
+
+
+class PriceRead(ReadSchema):
+    product_unit_id: UUID
+    product_id: UUID
+    sku: str
+    product_name: str
+    unit_name: str
+    price: MoneyOut
+
+
+class PriceInput(Schema):
+    product_unit_id: UUID
+    price: NonNegativeMoney
+
+
+class PricesUpdate(Schema):
+    """Set many prices at once. Packs not listed keep the price they have."""
+
+    prices: list[PriceInput] = Field(min_length=1, max_length=1000)

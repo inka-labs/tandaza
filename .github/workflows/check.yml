@@ -1,0 +1,21 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      # The same two commands a developer runs. `make setup` writes throwaway secrets, starts
+      # Postgres in Docker and applies the migrations; `make check` is lint, types, tests and audit.
+      - run: make setup
+      - run: make check
