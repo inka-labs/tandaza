@@ -26,6 +26,9 @@ from tandaza.modules.sales.models import Order, OrderStatus
 
 ZERO = Decimal("0")
 
+# An order unpaid for longer than this is overdue. The home screen counts it the same way.
+OVERDUE_AFTER_DAYS = 30
+
 
 def post_entry(
     session: Session,

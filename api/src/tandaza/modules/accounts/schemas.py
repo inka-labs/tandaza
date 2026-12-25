@@ -5,9 +5,10 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
-from tandaza.core.schemas import HappenedAt, MoneyOut, PositiveMoney, ReadSchema, Schema
+from tandaza.core.schemas import HappenedAt, MoneyOut, Page, PositiveMoney, ReadSchema, Schema
 from tandaza.modules.accounts.models import AccountEntryType, PaymentMethod, PaymentStatus
 from tandaza.modules.customers.schemas import CustomerRef
+from tandaza.modules.geography.schemas import RouteRef
 from tandaza.modules.org.schemas import UserRef
 from tandaza.modules.sales.schemas import OrderRef
 
@@ -73,6 +74,9 @@ class PaymentRead(ReadSchema):
     customer_id: UUID
     customer: CustomerRef
     amount: MoneyOut
+    unallocated: MoneyOut = Field(
+        description="The part not set against any order (paid ahead). 0.00 for a rejected payment."
+    )
     method: PaymentMethod
     reference: str | None
     maturity_date: date | None
@@ -88,11 +92,37 @@ class PaymentRead(ReadSchema):
     allocations: list[AllocationRead]
 
 
+class PaymentTotals(ReadSchema):
+    payments: int = Field(description="Payments matching the filters that are not rejected")
+    amount: MoneyOut
+    waiting: int = Field(description="Payments matching the filters that are still pending")
+    waiting_amount: MoneyOut
+
+
+class PaymentPage(Page[PaymentRead]):
+    totals: PaymentTotals
+
+
 class CustomerBalanceRead(ReadSchema):
     customer_id: UUID
     code: str
     name: str
+    route: RouteRef | None
     balance: MoneyOut = Field(description="Positive: the customer owes. Negative: they have paid ahead.")
+    oldest_unpaid_at: datetime | None = Field(
+        description="When the oldest confirmed order that is not fully paid was made"
+    )
+    overdue: MoneyOut = Field(description="Still unpaid on confirmed orders made over 30 days ago")
+
+
+class BalanceTotals(ReadSchema):
+    customers: int
+    balance: MoneyOut
+    overdue: MoneyOut
+
+
+class BalancePage(Page[CustomerBalanceRead]):
+    totals: BalanceTotals
 
 
 class OpenInvoiceRead(ReadSchema):
@@ -100,10 +130,21 @@ class OpenInvoiceRead(ReadSchema):
     number: str
     customer_id: UUID
     customer_name: str
+    customer: CustomerRef
     ordered_at: datetime
     total: MoneyOut
     paid: MoneyOut
     outstanding: MoneyOut
+    overdue: bool = Field(description="Made over 30 days ago and still not fully paid")
+
+
+class InvoiceTotals(ReadSchema):
+    invoices: int
+    outstanding: MoneyOut
+
+
+class InvoicePage(Page[OpenInvoiceRead]):
+    totals: InvoiceTotals
 
 
 class StatementLineRead(ReadSchema):
@@ -115,3 +156,8 @@ class StatementLineRead(ReadSchema):
     reference_number: str | None = Field(description="The order's or payment's number, e.g. SO-000127")
     amount: MoneyOut
     balance: MoneyOut = Field(description="The customer's balance after this line")
+
+
+class Statement(Page[StatementLineRead]):
+    customer: CustomerRef
+    balance: MoneyOut = Field(description="The customer's balance now")

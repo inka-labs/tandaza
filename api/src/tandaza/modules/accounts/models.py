@@ -6,6 +6,7 @@ and a rejected payment is undone by a reversing entry, so the history of every b
 """
 
 from datetime import date, datetime
+from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
 
@@ -110,3 +111,10 @@ class Payment(IdMixin, TenantMixin, TimestampMixin, Base):
     customer: Mapped[Customer] = relationship(viewonly=True)
     received_by: Mapped[User] = relationship(viewonly=True, foreign_keys=[received_by_id])
     reviewed_by: Mapped[User | None] = relationship(viewonly=True, foreign_keys=[reviewed_by_id])
+
+    @property
+    def unallocated(self) -> Decimal:
+        """The part paid ahead, set against no order. Nothing of a rejected payment stays anywhere."""
+        if self.status == PaymentStatus.REJECTED:
+            return Decimal("0")
+        return self.amount - sum((a.amount for a in self.allocations), Decimal("0"))
