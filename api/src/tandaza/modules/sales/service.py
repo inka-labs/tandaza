@@ -1,4 +1,5 @@
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -8,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tandaza.core.db import lock_on
-from tandaza.core.errors import ConflictError, NotFoundError, UnprocessableError
+from tandaza.core.errors import ConflictError, ForbiddenError, NotFoundError, UnprocessableError
 from tandaza.core.permissions import Permission
 from tandaza.core.schemas import MAX_MONEY, MAX_QUANTITY
 from tandaza.modules.accounts import service as accounts
@@ -191,6 +192,31 @@ def price_order(session: Session, draft: OrderDraft) -> Priced:
     return priced
 
 
+def attach_payments(session: Session, orders: Iterable[Order]) -> None:
+    """Set `paid` and `outstanding` on each order, with one query for all of them."""
+    orders = list(orders)
+    paid = accounts.paid_by_order(session, [order.id for order in orders])
+    for order in orders:
+        order.paid = paid.get(order.id, ZERO)
+        confirmed = order.status == OrderStatus.CONFIRMED
+        order.outstanding = order.total - order.paid if confirmed else None
+
+
+def _credited_rep(session: Session, user: User, rep_id: UUID | None) -> User:
+    """Who a new order is credited to: the signed-in user unless they name someone else, which only
+    people who see everyone's orders may do, and only for someone who can make sales."""
+    if rep_id is None or rep_id == user.id:
+        return user
+    if not user.can(Permission.ORDERS_VIEW_ALL):
+        raise ForbiddenError("You can only record your own sales.", field="rep_id")
+    rep = session.get(User, rep_id)
+    if rep is None:
+        raise UnprocessableError("That person does not exist.", code="unknown_reference", field="rep_id")
+    if not rep.is_active or not rep.can(Permission.ORDERS_CREATE):
+        raise UnprocessableError(f"{rep.full_name} cannot make sales.", code="cannot_sell", field="rep_id")
+    return rep
+
+
 def create_order(session: Session, user: User, payload: OrderCreate) -> tuple[Order, bool]:
     """Create the order, or return the one already stored under the same id.
 
@@ -202,16 +228,18 @@ def create_order(session: Session, user: User, payload: OrderCreate) -> tuple[Or
         lock_on(session, f"order:{payload.id}")
         existing = session.get(Order, payload.id)
         if existing is not None:
-            if existing.rep_id != user.id:
+            if existing.created_by_id != user.id:
                 raise ConflictError("That id belongs to another order.")
             return existing, False
 
+    rep = _credited_rep(session, user, payload.rep_id)
     priced = price_order(session, payload)
     order = Order(
         number=next_number(session, "order", "SO"),
         customer_id=priced.customer.id,
         warehouse_id=priced.warehouse.id,
-        rep_id=user.id,
+        rep_id=rep.id,
+        created_by_id=user.id,
         price_list_id=priced.price_list.id,
         subtotal=priced.subtotal,
         tax_total=priced.tax_total,
@@ -295,11 +323,12 @@ def confirm_order(session: Session, user: User, order: Order) -> Order:
         )
     order.status = OrderStatus.CONFIRMED
     order.confirmed_at = datetime.now(UTC)
+    order.confirmed_by_id = user.id
     session.flush()
     return order
 
 
-def cancel_order(session: Session, order: Order) -> Order:
+def cancel_order(session: Session, user: User, order: Order) -> Order:
     """Cancel a draft. A confirmed order has moved stock and money, so it needs a credit note instead."""
     session.refresh(order, with_for_update=True)
     if order.status == OrderStatus.CANCELLED:
@@ -310,5 +339,7 @@ def cancel_order(session: Session, order: Order) -> Order:
             code="wrong_status",
         )
     order.status = OrderStatus.CANCELLED
+    order.cancelled_at = datetime.now(UTC)
+    order.cancelled_by_id = user.id
     session.flush()
     return order

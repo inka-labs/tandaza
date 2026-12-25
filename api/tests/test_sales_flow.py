@@ -232,6 +232,7 @@ def test_the_preview_and_the_saved_order_cannot_differ(world: World) -> None:
         {
             "product_id": world.product["id"],
             "product_name": "Highland Black Tea 250g",
+            "base_unit": "Packet",
             "on_hand": "120.000",
             "needed": "54.000",
             "enough": True,
