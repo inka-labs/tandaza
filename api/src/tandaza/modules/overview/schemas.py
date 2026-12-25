@@ -45,9 +45,9 @@ class VanToday(ReadSchema):
     warehouse: WarehouseRef
     rep: UserRef | None
     routes: list[str] = Field(description="Names of the routes the rep works")
-    sold: MoneyOut
-    collected: MoneyOut
-    orders: int
+    sold: MoneyOut | None = Field(description="Null for a role that may not see sales")
+    collected: MoneyOut | None = Field(description="Null for a role that may not see sales")
+    orders: int | None = Field(description="Null for a role that may not see sales")
     last_sale_at: datetime | None
     loaded: QuantityOut = Field(
         description="Units on the van at the start of the day plus what was loaded since"

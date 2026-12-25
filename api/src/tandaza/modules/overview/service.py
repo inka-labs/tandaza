@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, selectinload
 from tandaza.core.permissions import Permission as P
 from tandaza.core.schemas import Page
 from tandaza.modules.accounts.models import Payment, PaymentAllocation, PaymentStatus
+from tandaza.modules.accounts.service import OVERDUE_AFTER_DAYS
 from tandaza.modules.catalog.models import Product, ProductUnit
 from tandaza.modules.catalog.schemas import ProductRef
 from tandaza.modules.customers.schemas import CustomerRef
@@ -152,7 +153,11 @@ def vans_on(session: Session, user: User, day: date) -> list[s.VanToday]:
         .where(Warehouse.kind == WarehouseKind.VAN, Warehouse.is_active)
         .order_by(Warehouse.name, Warehouse.id)
     )
-    if not user.can(P.ORDERS_VIEW_ALL):
+    # Someone who sells but does not see everyone's sales gets their own van. Someone who keeps the
+    # stores and sells nothing gets every van: running low is theirs to act on, and they can already
+    # list every van's stock.
+    sees_sales = user.can(P.ORDERS_VIEW)
+    if sees_sales and not user.can(P.ORDERS_VIEW_ALL):
         stmt = stmt.where(Warehouse.assigned_user_id == user.id)
     vans = session.scalars(stmt).all()
     if not vans:
@@ -241,10 +246,11 @@ def vans_on(session: Session, user: User, day: date) -> list[s.VanToday]:
                 warehouse=WarehouseRef.model_validate(van),
                 rep=UserRef.model_validate(van.assigned_user) if van.assigned_user else None,
                 routes=routes.get(van.assigned_user_id, []) if van.assigned_user_id else [],
-                sold=sold,
-                collected=collected.get(van.id, ZERO),
-                orders=order_count,
-                last_sale_at=last_sale,
+                # The money a van took is shown only to roles that may see sales.
+                sold=sold if sees_sales else None,
+                collected=collected.get(van.id, ZERO) if sees_sales else None,
+                orders=order_count if sees_sales else None,
+                last_sale_at=last_sale if sees_sales else None,
                 loaded=loaded,
                 on_hand=on_hand,
                 stock_left_percent=round(100 * on_hand / loaded) if loaded > 0 else None,
@@ -304,7 +310,7 @@ def attention(session: Session, user: User) -> s.Attention:
         per_customer = (
             select(Order.customer_id, func.sum(outstanding).label("owed"))
             .outerjoin(paid, paid.c.order_id == Order.id)
-            .where(CONFIRMED, Order.ordered_at < now - timedelta(days=30), outstanding > 0)
+            .where(CONFIRMED, Order.ordered_at < now - timedelta(days=OVERDUE_AFTER_DAYS), outstanding > 0)
             .group_by(Order.customer_id)
             .subquery()
         )

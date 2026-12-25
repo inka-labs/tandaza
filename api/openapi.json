@@ -57,6 +57,31 @@
         "title": "AllocationRead",
         "type": "object"
       },
+      "AssignedUser": {
+        "description": "The person who works a route. Carries `is_active` so a route held by a switched-off person shows.",
+        "properties": {
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "full_name",
+          "is_active"
+        ],
+        "title": "AssignedUser",
+        "type": "object"
+      },
       "Attention": {
         "properties": {
           "low_stock": {
@@ -119,6 +144,64 @@
           "low_stock"
         ],
         "title": "Attention",
+        "type": "object"
+      },
+      "BalancePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerBalanceRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/BalanceTotals"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset",
+          "totals"
+        ],
+        "title": "BalancePage",
+        "type": "object"
+      },
+      "BalanceTotals": {
+        "properties": {
+          "balance": {
+            "title": "Balance",
+            "type": "string"
+          },
+          "customers": {
+            "title": "Customers",
+            "type": "integer"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "customers",
+          "balance",
+          "overdue"
+        ],
+        "title": "BalanceTotals",
         "type": "object"
       },
       "BookEntry": {
@@ -309,13 +392,44 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "oldest_unpaid_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the oldest confirmed order that is not fully paid was made",
+            "title": "Oldest Unpaid At"
+          },
+          "overdue": {
+            "description": "Still unpaid on confirmed orders made over 30 days ago",
+            "title": "Overdue",
+            "type": "string"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouteRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "customer_id",
           "code",
           "name",
-          "balance"
+          "route",
+          "balance",
+          "oldest_unpaid_at",
+          "overdue"
         ],
         "title": "CustomerBalanceRead",
         "type": "object"
@@ -1042,6 +1156,59 @@
         "title": "FieldProblem",
         "type": "object"
       },
+      "InvoicePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OpenInvoiceRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/InvoiceTotals"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset",
+          "totals"
+        ],
+        "title": "InvoicePage",
+        "type": "object"
+      },
+      "InvoiceTotals": {
+        "properties": {
+          "invoices": {
+            "title": "Invoices",
+            "type": "integer"
+          },
+          "outstanding": {
+            "title": "Outstanding",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invoices",
+          "outstanding"
+        ],
+        "title": "InvoiceTotals",
+        "type": "object"
+      },
       "LoginRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1130,6 +1297,40 @@
         "title": "Me",
         "type": "object"
       },
+      "MeUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "full_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Name"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "maxLength": 30,
+                "minLength": 7,
+                "pattern": "^\\+?[0-9 ()-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          }
+        },
+        "title": "MeUpdate",
+        "type": "object"
+      },
       "NavItem": {
         "properties": {
           "key": {
@@ -1181,6 +1382,9 @@
       },
       "OpenInvoiceRead": {
         "properties": {
+          "customer": {
+            "$ref": "#/components/schemas/CustomerRef"
+          },
           "customer_id": {
             "format": "uuid",
             "title": "Customer Id",
@@ -1208,6 +1412,11 @@
             "title": "Outstanding",
             "type": "string"
           },
+          "overdue": {
+            "description": "Made over 30 days ago and still not fully paid",
+            "title": "Overdue",
+            "type": "boolean"
+          },
           "paid": {
             "title": "Paid",
             "type": "string"
@@ -1222,10 +1431,12 @@
           "number",
           "customer_id",
           "customer_name",
+          "customer",
           "ordered_at",
           "total",
           "paid",
-          "outstanding"
+          "outstanding",
+          "overdue"
         ],
         "title": "OpenInvoiceRead",
         "type": "object"
@@ -1304,6 +1515,19 @@
             ],
             "description": "Defaults to the customer's price list, then the company's default one.",
             "title": "Price List Id"
+          },
+          "rep_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who the sale is credited to. Defaults to whoever is signed in.",
+            "title": "Rep Id"
           },
           "warehouse_id": {
             "description": "The warehouse or van the goods are sold from",
@@ -1463,6 +1687,42 @@
         "title": "OrderLineRead",
         "type": "object"
       },
+      "OrderPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OrderSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/OrderTotals",
+            "description": "Over the confirmed orders matching the filters, across every page, not only this one. Drafts and cancelled orders are not in them. Without the view-all permission, over the user's own orders only."
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset",
+          "totals"
+        ],
+        "title": "OrderPage",
+        "type": "object"
+      },
       "OrderQuote": {
         "description": "What an order would come to, and whether the stock is there, without saving anything.",
         "properties": {
@@ -1515,6 +1775,28 @@
       },
       "OrderRead": {
         "properties": {
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "cancelled_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "confirmed_at": {
             "anyOf": [
               {
@@ -1526,6 +1808,20 @@
               }
             ],
             "title": "Confirmed At"
+          },
+          "confirmed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef",
+            "description": "Who keyed the order in, which may not be the rep it is credited to"
           },
           "customer": {
             "$ref": "#/components/schemas/CustomerRef"
@@ -1567,6 +1863,26 @@
             "title": "Ordered At",
             "type": "string"
           },
+          "outstanding": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Total minus paid for a confirmed order; null for a draft or a cancelled one",
+            "title": "Outstanding"
+          },
+          "paid": {
+            "description": "What payments that are not rejected have set against the order",
+            "title": "Paid",
+            "type": "string"
+          },
+          "price_list": {
+            "$ref": "#/components/schemas/PriceListRef"
+          },
           "price_list_id": {
             "format": "uuid",
             "title": "Price List Id",
@@ -1613,13 +1929,20 @@
           "warehouse",
           "rep_id",
           "rep",
+          "created_by",
           "price_list_id",
+          "price_list",
           "status",
           "ordered_at",
           "confirmed_at",
+          "confirmed_by",
+          "cancelled_at",
+          "cancelled_by",
           "subtotal",
           "tax_total",
           "total",
+          "paid",
+          "outstanding",
           "note",
           "lines"
         ],
@@ -1656,6 +1979,28 @@
       },
       "OrderSummary": {
         "properties": {
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "cancelled_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "confirmed_at": {
             "anyOf": [
               {
@@ -1667,6 +2012,20 @@
               }
             ],
             "title": "Confirmed At"
+          },
+          "confirmed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef",
+            "description": "Who keyed the order in, which may not be the rep it is credited to"
           },
           "customer": {
             "$ref": "#/components/schemas/CustomerRef"
@@ -1700,6 +2059,26 @@
             "format": "date-time",
             "title": "Ordered At",
             "type": "string"
+          },
+          "outstanding": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Total minus paid for a confirmed order; null for a draft or a cancelled one",
+            "title": "Outstanding"
+          },
+          "paid": {
+            "description": "What payments that are not rejected have set against the order",
+            "title": "Paid",
+            "type": "string"
+          },
+          "price_list": {
+            "$ref": "#/components/schemas/PriceListRef"
           },
           "price_list_id": {
             "format": "uuid",
@@ -1747,16 +2126,63 @@
           "warehouse",
           "rep_id",
           "rep",
+          "created_by",
           "price_list_id",
+          "price_list",
           "status",
           "ordered_at",
           "confirmed_at",
+          "confirmed_by",
+          "cancelled_at",
+          "cancelled_by",
           "subtotal",
           "tax_total",
           "total",
+          "paid",
+          "outstanding",
           "note"
         ],
         "title": "OrderSummary",
+        "type": "object"
+      },
+      "OrderTotals": {
+        "description": "Sums over the confirmed orders that match the filters, across every page.",
+        "properties": {
+          "orders": {
+            "description": "How many confirmed orders match the filters",
+            "title": "Orders",
+            "type": "integer"
+          },
+          "outstanding": {
+            "title": "Outstanding",
+            "type": "string"
+          },
+          "paid": {
+            "title": "Paid",
+            "type": "string"
+          },
+          "subtotal": {
+            "title": "Subtotal",
+            "type": "string"
+          },
+          "tax_total": {
+            "title": "Tax Total",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "orders",
+          "subtotal",
+          "tax_total",
+          "total",
+          "paid",
+          "outstanding"
+        ],
+        "title": "OrderTotals",
         "type": "object"
       },
       "Overview": {
@@ -1828,37 +2254,6 @@
         "title": "Page[BookEntry]",
         "type": "object"
       },
-      "Page_CustomerBalanceRead_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/CustomerBalanceRead"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "limit": {
-            "title": "Limit",
-            "type": "integer"
-          },
-          "offset": {
-            "title": "Offset",
-            "type": "integer"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "items",
-          "total",
-          "limit",
-          "offset"
-        ],
-        "title": "Page[CustomerBalanceRead]",
-        "type": "object"
-      },
       "Page_CustomerCategoryRead_": {
         "properties": {
           "items": {
@@ -1921,11 +2316,11 @@
         "title": "Page[CustomerRead]",
         "type": "object"
       },
-      "Page_OpenInvoiceRead_": {
+      "Page_Person_": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/OpenInvoiceRead"
+              "$ref": "#/components/schemas/Person"
             },
             "title": "Items",
             "type": "array"
@@ -1949,69 +2344,7 @@
           "limit",
           "offset"
         ],
-        "title": "Page[OpenInvoiceRead]",
-        "type": "object"
-      },
-      "Page_OrderSummary_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/OrderSummary"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "limit": {
-            "title": "Limit",
-            "type": "integer"
-          },
-          "offset": {
-            "title": "Offset",
-            "type": "integer"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "items",
-          "total",
-          "limit",
-          "offset"
-        ],
-        "title": "Page[OrderSummary]",
-        "type": "object"
-      },
-      "Page_PaymentRead_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/PaymentRead"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "limit": {
-            "title": "Limit",
-            "type": "integer"
-          },
-          "offset": {
-            "title": "Offset",
-            "type": "integer"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "items",
-          "total",
-          "limit",
-          "offset"
-        ],
-        "title": "Page[PaymentRead]",
+        "title": "Page[Person]",
         "type": "object"
       },
       "Page_PriceRead_": {
@@ -2198,37 +2531,6 @@
           "offset"
         ],
         "title": "Page[SellableItem]",
-        "type": "object"
-      },
-      "Page_StatementLineRead_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/StatementLineRead"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "limit": {
-            "title": "Limit",
-            "type": "integer"
-          },
-          "offset": {
-            "title": "Offset",
-            "type": "integer"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "items",
-          "total",
-          "limit",
-          "offset"
-        ],
-        "title": "Page[StatementLineRead]",
         "type": "object"
       },
       "Page_StockBalanceRead_": {
@@ -2529,6 +2831,41 @@
         "title": "PaymentMethod",
         "type": "string"
       },
+      "PaymentPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PaymentRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PaymentTotals"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset",
+          "totals"
+        ],
+        "title": "PaymentPage",
+        "type": "object"
+      },
       "PaymentRead": {
         "properties": {
           "allocations": {
@@ -2656,6 +2993,11 @@
           },
           "status": {
             "$ref": "#/components/schemas/PaymentStatus"
+          },
+          "unallocated": {
+            "description": "The part not set against any order (paid ahead). 0.00 for a rejected payment.",
+            "title": "Unallocated",
+            "type": "string"
           }
         },
         "required": [
@@ -2664,6 +3006,7 @@
           "customer_id",
           "customer",
           "amount",
+          "unallocated",
           "method",
           "reference",
           "maturity_date",
@@ -2726,6 +3069,36 @@
         "title": "PaymentStatus",
         "type": "string"
       },
+      "PaymentTotals": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "payments": {
+            "description": "Payments matching the filters that are not rejected",
+            "title": "Payments",
+            "type": "integer"
+          },
+          "waiting": {
+            "description": "Payments matching the filters that are still pending",
+            "title": "Waiting",
+            "type": "integer"
+          },
+          "waiting_amount": {
+            "title": "Waiting Amount",
+            "type": "string"
+          }
+        },
+        "required": [
+          "payments",
+          "amount",
+          "waiting",
+          "waiting_amount"
+        ],
+        "title": "PaymentTotals",
+        "type": "object"
+      },
       "Permission": {
         "enum": [
           "users.view",
@@ -2770,15 +3143,12 @@
             "type": "string"
           },
           "requires": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Permission"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Another permission this one is useless without"
+            "description": "Other permissions this one is useless without",
+            "items": {
+              "$ref": "#/components/schemas/Permission"
+            },
+            "title": "Requires",
+            "type": "array"
           }
         },
         "required": [
@@ -2789,6 +3159,37 @@
           "requires"
         ],
         "title": "PermissionInfo",
+        "type": "object"
+      },
+      "Person": {
+        "description": "A colleague's name, for pickers and filters. Never carries contact details.",
+        "properties": {
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "role": {
+            "description": "The name of the person's role",
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "full_name",
+          "role",
+          "is_active"
+        ],
+        "title": "Person",
         "type": "object"
       },
       "PriceInput": {
@@ -3162,6 +3563,49 @@
         "title": "ProductCreate",
         "type": "object"
       },
+      "ProductPriceRead": {
+        "description": "One pack of a product on one price list.",
+        "properties": {
+          "factor": {
+            "description": "Base units in this pack",
+            "title": "Factor",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when this pack has no price on the list yet",
+            "title": "Price"
+          },
+          "price_list": {
+            "$ref": "#/components/schemas/PriceListRef"
+          },
+          "product_unit_id": {
+            "format": "uuid",
+            "title": "Product Unit Id",
+            "type": "string"
+          },
+          "unit_name": {
+            "title": "Unit Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "price_list",
+          "product_unit_id",
+          "unit_name",
+          "factor",
+          "price"
+        ],
+        "title": "ProductPriceRead",
+        "type": "object"
+      },
       "ProductRead": {
         "properties": {
           "category": {
@@ -3300,6 +3744,42 @@
           "factor"
         ],
         "title": "ProductUnitRead",
+        "type": "object"
+      },
+      "ProductUnitUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "factor": {
+            "anyOf": [
+              {
+                "examples": [
+                  "24"
+                ],
+                "pattern": "^\\d{1,9}(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base units in this pack. Only while no order uses the pack; the base unit's stays 1.",
+            "title": "Factor"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "ProductUnitUpdate",
         "type": "object"
       },
       "ProductUpdate": {
@@ -3441,6 +3921,11 @@
       "QuoteStock": {
         "description": "Whether the warehouse can cover one product, across every line that sells it.",
         "properties": {
+          "base_unit": {
+            "description": "What the quantities are counted in, e.g. Packet",
+            "title": "Base Unit",
+            "type": "string"
+          },
           "enough": {
             "title": "Enough",
             "type": "boolean"
@@ -3468,11 +3953,49 @@
         "required": [
           "product_id",
           "product_name",
+          "base_unit",
           "on_hand",
           "needed",
           "enough"
         ],
         "title": "QuoteStock",
+        "type": "object"
+      },
+      "ReceiptLine": {
+        "additionalProperties": false,
+        "properties": {
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "product_unit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pack the quantity is counted in. Omit for the base unit.",
+            "title": "Product Unit Id"
+          },
+          "quantity": {
+            "examples": [
+              "24"
+            ],
+            "pattern": "^\\d{1,11}(\\.\\d{1,3})?$",
+            "title": "Quantity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_id",
+          "quantity"
+        ],
+        "title": "ReceiptLine",
         "type": "object"
       },
       "RefreshRequest": {
@@ -3676,6 +4199,11 @@
       },
       "RoleRead": {
         "properties": {
+          "assignable": {
+            "description": "The signed-in person's role holds everything in this one, so they may give it",
+            "title": "Assignable",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -3691,12 +4219,19 @@
             },
             "title": "Permissions",
             "type": "array"
+          },
+          "users": {
+            "description": "How many users hold this role, active or not",
+            "title": "Users",
+            "type": "integer"
           }
         },
         "required": [
           "id",
           "name",
-          "permissions"
+          "permissions",
+          "assignable",
+          "users"
         ],
         "title": "RoleRead",
         "type": "object"
@@ -3794,7 +4329,7 @@
           "assigned_user": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UserRef"
+                "$ref": "#/components/schemas/AssignedUser"
               },
               {
                 "type": "null"
@@ -3924,6 +4459,11 @@
       "SellableItem": {
         "description": "One pack that can be put on an order: its price for this customer and what the warehouse holds.",
         "properties": {
+          "base_unit": {
+            "description": "The product's base unit, which on_hand is counted in, e.g. Packet",
+            "title": "Base Unit",
+            "type": "string"
+          },
           "factor": {
             "description": "Base units in this pack",
             "title": "Factor",
@@ -3980,10 +4520,52 @@
           "factor",
           "price",
           "tax_rate",
+          "base_unit",
           "on_hand",
           "packs_available"
         ],
         "title": "SellableItem",
+        "type": "object"
+      },
+      "Statement": {
+        "properties": {
+          "balance": {
+            "description": "The customer's balance now",
+            "title": "Balance",
+            "type": "string"
+          },
+          "customer": {
+            "$ref": "#/components/schemas/CustomerRef"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StatementLineRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset",
+          "customer",
+          "balance"
+        ],
+        "title": "Statement",
         "type": "object"
       },
       "StatementLineRead": {
@@ -4065,6 +4647,11 @@
             "description": "Base units left over after the whole packs",
             "title": "Loose"
           },
+          "low": {
+            "description": "Running low, by the rule the home screen uses. Only for an active warehouse. In a warehouse (kind warehouse): something left it in the last 7 days and what is on hand is below one day's average outflow (a seventh of the last 7 days' outflow). On a van: some is on board but less than two of the product's largest pack (the base unit if it has no larger pack). The home screen's van count also needs the van to have carried the product today; this list has no 'today', so it judges the stock as it stands now.",
+            "title": "Low",
+            "type": "boolean"
+          },
           "pack_factor": {
             "anyOf": [
               {
@@ -4136,6 +4723,7 @@
           "sku",
           "product_name",
           "quantity",
+          "low",
           "base_unit",
           "pack_unit",
           "pack_factor",
@@ -4239,6 +4827,11 @@
       },
       "StockEntryRead": {
         "properties": {
+          "base_unit": {
+            "description": "What the quantity is counted in, e.g. Packet",
+            "title": "Base Unit",
+            "type": "string"
+          },
           "created_by": {
             "$ref": "#/components/schemas/UserRef"
           },
@@ -4289,6 +4882,18 @@
             "title": "Reference Id",
             "type": "string"
           },
+          "reference_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The order's number, e.g. SO-000127, when the entry came from a sale; otherwise null",
+            "title": "Reference Number"
+          },
           "reference_type": {
             "description": "What caused it: order, transfer or manual",
             "title": "Reference Type",
@@ -4311,8 +4916,10 @@
           "product",
           "quantity",
           "entry_type",
+          "base_unit",
           "reference_type",
           "reference_id",
+          "reference_number",
           "note",
           "occurred_at",
           "created_by_id",
@@ -4393,6 +5000,69 @@
           "closing"
         ],
         "title": "StockMovementRead",
+        "type": "object"
+      },
+      "StockReceipt": {
+        "additionalProperties": false,
+        "description": "A delivery: several products received into one warehouse as one document.",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Supply your own id to make a retry safe.",
+            "title": "Id"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ReceiptLine"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred At"
+          },
+          "warehouse_id": {
+            "format": "uuid",
+            "title": "Warehouse Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "warehouse_id",
+          "lines"
+        ],
+        "title": "StockReceipt",
         "type": "object"
       },
       "TenantRead": {
@@ -4757,6 +5427,11 @@
       },
       "UserRead": {
         "properties": {
+          "editable": {
+            "description": "The signed-in person may change this user",
+            "title": "Editable",
+            "type": "boolean"
+          },
           "email": {
             "title": "Email",
             "type": "string"
@@ -4801,7 +5476,8 @@
           "phone",
           "role_id",
           "role",
-          "is_active"
+          "is_active",
+          "editable"
         ],
         "title": "UserRead",
         "type": "object"
@@ -4898,8 +5574,16 @@
       "VanToday": {
         "properties": {
           "collected": {
-            "title": "Collected",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a role that may not see sales",
+            "title": "Collected"
           },
           "last_sale_at": {
             "anyOf": [
@@ -4942,8 +5626,16 @@
             "type": "string"
           },
           "orders": {
-            "title": "Orders",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a role that may not see sales",
+            "title": "Orders"
           },
           "rep": {
             "anyOf": [
@@ -4964,8 +5656,16 @@
             "type": "array"
           },
           "sold": {
-            "title": "Sold",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a role that may not see sales",
+            "title": "Sold"
           },
           "stock_left_percent": {
             "anyOf": [
@@ -5524,6 +6224,91 @@
         "tags": [
           "auth"
         ]
+      },
+      "patch": {
+        "description": "Change your own name and phone. Nothing else about yourself can be changed here.",
+        "operationId": "update_me",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the token has expired"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in user's role does not allow this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such record in this company"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflicts with an existing record"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is understood but something in it is not valid"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Me",
+        "tags": [
+          "auth"
+        ]
       }
     },
     "/api/v1/auth/navigation": {
@@ -5698,7 +6483,7 @@
     },
     "/api/v1/balances": {
       "get": {
-        "description": "What each customer owes, largest first.",
+        "description": "What each customer owes and how old it is, largest first, with sums over every page.",
         "operationId": "list_balances",
         "parameters": [
           {
@@ -5765,6 +6550,16 @@
             }
           },
           {
+            "in": "query",
+            "name": "overdue_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Overdue Only",
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Page size",
             "in": "query",
             "name": "limit",
@@ -5798,7 +6593,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_CustomerBalanceRead_"
+                  "$ref": "#/components/schemas/BalancePage"
                 }
               }
             },
@@ -5868,7 +6663,7 @@
     },
     "/api/v1/balances/customers/{customer_id}/statement": {
       "get": {
-        "description": "Every invoice and payment on a customer's account, oldest first, with the balance after each.",
+        "description": "Every invoice and payment on a customer's account, oldest first (or newest first), with the\nbalance after each line and the balance now.",
         "operationId": "customer_statement",
         "parameters": [
           {
@@ -5879,6 +6674,16 @@
               "format": "uuid",
               "title": "Customer Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "newest_first",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Newest First",
+              "type": "boolean"
             }
           },
           {
@@ -5915,7 +6720,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_StatementLineRead_"
+                  "$ref": "#/components/schemas/Statement"
                 }
               }
             },
@@ -5985,7 +6790,7 @@
     },
     "/api/v1/balances/invoices": {
       "get": {
-        "description": "Confirmed orders that are not fully paid, oldest first.",
+        "description": "Confirmed orders that are not fully paid, oldest first, with sums over every page.",
         "operationId": "list_open_invoices",
         "parameters": [
           {
@@ -6003,6 +6808,69 @@
                 }
               ],
               "title": "Customer Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "route_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Route Id"
+            }
+          },
+          {
+            "description": "Text to search for",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Text to search for",
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "overdue_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Overdue Only",
+              "type": "boolean"
             }
           },
           {
@@ -6039,7 +6907,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_OpenInvoiceRead_"
+                  "$ref": "#/components/schemas/InvoicePage"
                 }
               }
             },
@@ -6519,6 +7387,43 @@
     "/api/v1/catalog/price-lists": {
       "get": {
         "operationId": "list_price_lists",
+        "parameters": [
+          {
+            "description": "Text to search for",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Text to search for",
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "is_active",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Is Active"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -6681,6 +7586,92 @@
       }
     },
     "/api/v1/catalog/price-lists/{price_list_id}": {
+      "get": {
+        "operationId": "read_price_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "price_list_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Price List Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceListRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the token has expired"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in user's role does not allow this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such record in this company"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflicts with an existing record"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is understood but something in it is not valid"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Price List",
+        "tags": [
+          "catalog"
+        ]
+      },
       "patch": {
         "operationId": "update_price_list",
         "parameters": [
@@ -7015,6 +8006,98 @@
           }
         ],
         "summary": "Set Prices",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/price-lists/{price_list_id}/prices/{product_unit_id}": {
+      "delete": {
+        "description": "Take a pack's price off this list, so the pack can no longer be sold from it.",
+        "operationId": "remove_price",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "price_list_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Price List Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product_unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Product Unit Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the token has expired"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in user's role does not allow this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such record in this company"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflicts with an existing record"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is understood but something in it is not valid"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove Price",
         "tags": [
           "catalog"
         ]
@@ -7446,6 +8529,99 @@
         ]
       }
     },
+    "/api/v1/catalog/products/{product_id}/prices": {
+      "get": {
+        "description": "The product's price on every active price list, pack by pack; null where a pack has no price.",
+        "operationId": "list_product_prices",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Product Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProductPriceRead"
+                  },
+                  "title": "Response List Product Prices",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the token has expired"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in user's role does not allow this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such record in this company"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflicts with an existing record"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is understood but something in it is not valid"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Product Prices",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
     "/api/v1/catalog/products/{product_id}/units": {
       "post": {
         "description": "Add a pack size. A pack's factor is fixed once created, because stock records depend on it.",
@@ -7540,6 +8716,205 @@
           }
         ],
         "summary": "Add Product Unit",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/products/{product_id}/units/{unit_id}": {
+      "delete": {
+        "description": "Remove a pack that has never been sold; its prices go with it (the database cascades). The base\nunit cannot be removed.",
+        "operationId": "remove_product_unit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Product Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Unit Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the token has expired"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in user's role does not allow this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such record in this company"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflicts with an existing record"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is understood but something in it is not valid"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove Product Unit",
+        "tags": [
+          "catalog"
+        ]
+      },
+      "patch": {
+        "description": "Rename a pack or change its size. The size can change only while no order has sold the pack.",
+        "operationId": "update_product_unit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Product Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Unit Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductUnitUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the token has expired"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in user's role does not allow this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such record in this company"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflicts with an existing record"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is understood but something in it is not valid"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Product Unit",
         "tags": [
           "catalog"
         ]
@@ -8846,6 +10221,89 @@
             }
           },
           {
+            "in": "query",
+            "name": "territory_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Territory Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "region_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Region Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "assigned_user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Assigned User Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unassigned",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Unassigned"
+            }
+          },
+          {
+            "in": "query",
+            "name": "is_active",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Is Active"
+            }
+          },
+          {
             "description": "Page size",
             "in": "query",
             "name": "limit",
@@ -8871,56 +10329,6 @@
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "territory_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Territory Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "assigned_user_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Assigned User Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "is_active",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Is Active"
             }
           }
         ],
@@ -9760,6 +11168,18 @@
             }
           },
           {
+            "description": "Only stock that is running low (see `low`). Sold-out rows count, so `include_zero` makes no difference.",
+            "in": "query",
+            "name": "low_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only stock that is running low (see `low`). Sold-out rows count, so `include_zero` makes no difference.",
+              "title": "Low Only",
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Page size",
             "in": "query",
             "name": "limit",
@@ -9914,6 +11334,23 @@
                 }
               ],
               "title": "Entry Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reference_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reference Id"
             }
           },
           {
@@ -10190,6 +11627,42 @@
             }
           },
           {
+            "in": "query",
+            "name": "product_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Product Id"
+            }
+          },
+          {
+            "description": "Text to search for",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Text to search for",
+              "title": "Q"
+            }
+          },
+          {
             "description": "Page size",
             "in": "query",
             "name": "limit",
@@ -10286,6 +11759,111 @@
           }
         ],
         "summary": "List Stock Movement",
+        "tags": [
+          "inventory"
+        ]
+      }
+    },
+    "/api/v1/inventory/receipts": {
+      "post": {
+        "description": "Record a delivery of several products as one document. Sending the same `id` again changes nothing.",
+        "operationId": "receive_stock",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockReceipt"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StockEntryRead"
+                  },
+                  "title": "Response 200 Receive Stock",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "This id was already recorded; the stored entries"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StockEntryRead"
+                  },
+                  "title": "Response Receive Stock",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the token has expired"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in user's role does not allow this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such record in this company"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflicts with an existing record"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is understood but something in it is not valid"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Receive Stock",
         "tags": [
           "inventory"
         ]
@@ -10832,7 +12410,7 @@
     },
     "/api/v1/orders": {
       "get": {
-        "description": "Orders, newest first. Without the view-all permission a user sees only their own.",
+        "description": "Orders, newest first. Without the view-all permission a user sees only their own.\n\n`totals` add up the confirmed orders that match the filters, over every page.",
         "operationId": "list_orders",
         "parameters": [
           {
@@ -10989,7 +12567,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_OrderSummary_"
+                  "$ref": "#/components/schemas/OrderPage"
                 }
               }
             },
@@ -11680,7 +13258,7 @@
     },
     "/api/v1/overview": {
       "get": {
-        "description": "The home screen for whoever is signed in.\n\nAny signed-in user may call this. Each part is filled in only if their role allows it and is null\notherwise, and someone without the view-all permissions gets their own day: their sales, the\npayments they collected, their van.",
+        "description": "The home screen for whoever is signed in.\n\nAny signed-in user may call this. Each part is filled in only if their role allows it and is null\notherwise, and someone without the view-all permissions gets their own day: their sales, the\npayments they collected, their van. Vans need only the permission to see stock; what each van\nsold is left out for a role that may not see sales.",
         "operationId": "overview",
         "parameters": [
           {
@@ -11900,7 +13478,7 @@
     },
     "/api/v1/payments": {
       "get": {
-        "description": "Payments, newest first. Without the view-all permission a user sees only what they collected.",
+        "description": "Payments, newest first, with sums over every page of the filtered list.\n\nWithout the view-all permission a user sees, and is summed over, only what they collected.",
         "operationId": "list_payments",
         "parameters": [
           {
@@ -12056,7 +13634,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_PaymentRead_"
+                  "$ref": "#/components/schemas/PaymentPage"
                 }
               }
             },
@@ -12505,6 +14083,158 @@
         ]
       }
     },
+    "/api/v1/people": {
+      "get": {
+        "description": "Colleagues' names for pickers and filters. Open to every signed-in user: no email, no phone.",
+        "operationId": "list_people",
+        "parameters": [
+          {
+            "description": "Text to search for",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Text to search for",
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "can",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Permission"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Can"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_inactive",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Inactive",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Page size",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Page size",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Rows to skip",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Rows to skip",
+              "maximum": 10000000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Person_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the token has expired"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in user's role does not allow this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such record in this company"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflicts with an existing record"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is understood but something in it is not valid"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List People",
+        "tags": [
+          "users"
+        ]
+      }
+    },
     "/api/v1/roles": {
       "get": {
         "operationId": "list_roles",
@@ -12671,7 +14401,7 @@
     },
     "/api/v1/roles/permissions": {
       "get": {
-        "description": "Every permission a role can be given, grouped and described for the role editor.",
+        "description": "Every permission a role can be given, grouped and described. Any signed-in user may read it:\nit is fixed text, and the account page uses it to say what the person's own role allows.",
         "operationId": "list_permissions",
         "responses": {
           "200": {
@@ -12751,6 +14481,172 @@
       }
     },
     "/api/v1/roles/{role_id}": {
+      "delete": {
+        "description": "Remove a role nobody holds. The Administrator role stays.",
+        "operationId": "delete_role",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Role Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the token has expired"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in user's role does not allow this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such record in this company"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflicts with an existing record"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is understood but something in it is not valid"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Role",
+        "tags": [
+          "roles"
+        ]
+      },
+      "get": {
+        "operationId": "read_role",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Role Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the token has expired"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The signed-in user's role does not allow this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such record in this company"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflicts with an existing record"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is understood but something in it is not valid"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Role",
+        "tags": [
+          "roles"
+        ]
+      },
       "patch": {
         "operationId": "update_role",
         "parameters": [

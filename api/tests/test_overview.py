@@ -55,9 +55,19 @@ def test_the_day_adds_up_and_each_role_sees_its_own(world: World, owner_engine: 
     assert (theirs["day"]["sold"], theirs["day"]["orders"], theirs["vans"]) == ("0.00", 0, [])
     assert theirs["attention"]["payments_waiting"] == {"count": 0, "amount": "0.00"}
 
-    # A storekeeper has no sales or collections to see, only stock.
+    # A storekeeper has no sales or collections to see, only stock. That includes every van's stock,
+    # because a van running low is theirs to act on, but none of the money a van took.
     stores = keeper.get("/overview")
-    assert stores["day"] is None and stores["vans"] is None
+    assert stores["day"] is None
+    [their_van] = stores["vans"]
+    assert their_van["warehouse"]["id"] == van["warehouse"]["id"]
+    assert (their_van["on_hand"], their_van["loaded"]) == (van["on_hand"], van["loaded"])
+    assert (their_van["sold"], their_van["collected"], their_van["orders"], their_van["last_sale_at"]) == (
+        None,
+        None,
+        None,
+        None,
+    )
     assert stores["attention"]["payments_waiting"] is None and stores["attention"]["overdue"] is None
     assert stores["attention"]["low_stock"] == []
 
