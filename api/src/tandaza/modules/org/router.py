@@ -3,13 +3,28 @@ from uuid import UUID
 
 from fastapi import APIRouter, Cookie, Request, Response
 from fastapi.responses import JSONResponse
-from sqlalchemy import select
+from sqlalchemy import any_, func, literal, select
 
 from tandaza.core.config import get_settings
-from tandaza.core.crud import Limit, Offset, Search, get_or_404, paginate, reject_nulls, search_filter
+from tandaza.core.crud import (
+    Limit,
+    Offset,
+    Search,
+    get_or_404,
+    paginate,
+    paginate_rows,
+    reject_nulls,
+    search_filter,
+)
 from tandaza.core.db import set_tenant
 from tandaza.core.deps import CurrentUser, RawSession, TenantSession, require
-from tandaza.core.errors import ErrorResponse, ForbiddenError, UnauthorizedError, UnprocessableError
+from tandaza.core.errors import (
+    ConflictError,
+    ErrorResponse,
+    ForbiddenError,
+    UnauthorizedError,
+    UnprocessableError,
+)
 from tandaza.core.permissions import ADMIN_ROLE, DESCRIPTIONS, REQUIRES, Permission, with_required
 from tandaza.core.schemas import Page
 from tandaza.core.security import create_access_token, hash_password, verify_password
@@ -20,12 +35,16 @@ from tandaza.modules.org.schemas import (
     ChangePasswordRequest,
     LoginRequest,
     Me,
+    MeUpdate,
     NavSection,
     PermissionInfo,
+    Person,
     RefreshRequest,
     RoleCreate,
     RoleRead,
+    RoleRef,
     RoleUpdate,
+    TenantRead,
     TokenResponse,
     UserCreate,
     UserRead,
@@ -35,6 +54,7 @@ from tandaza.modules.org.schemas import (
 auth = APIRouter(prefix="/auth", tags=["auth"])
 users = APIRouter(prefix="/users", tags=["users"])
 roles = APIRouter(prefix="/roles", tags=["roles"])
+people = APIRouter(prefix="/people", tags=["users"])
 
 # The refresh token's cookie. Scripts cannot read it (http-only), other sites cannot make the browser
 # send it (same-site strict), and it only travels to the sign-in routes (path).
@@ -146,10 +166,68 @@ def change_password(
     _clear_refresh_cookie(response)
 
 
+def _role_counts(session: TenantSession, role_ids: list[UUID]) -> dict[UUID, int]:
+    """How many users hold each role, in one grouped query."""
+    if not role_ids:
+        return {}
+    rows = session.execute(
+        select(User.role_id, func.count()).where(User.role_id.in_(role_ids)).group_by(User.role_id)
+    ).all()
+    return {role_id: count for role_id, count in rows}
+
+
+def _roles_out(session: TenantSession, actor: User, roles: list[Role]) -> list[RoleRead]:
+    """Roles as the signed-in person sees them: whether they may give each, and how many hold it."""
+    counts = _role_counts(session, [r.id for r in roles])
+    return [
+        RoleRead(
+            id=r.id,
+            name=r.name,
+            permissions=[Permission(p) for p in r.permissions],
+            assignable=actor.holds_everything_in(r),
+            users=counts.get(r.id, 0),
+        )
+        for r in roles
+    ]
+
+
+def _user_out(actor: User, user: User) -> UserRead:
+    """A user as the signed-in person sees them. `editable` is the same test `update_user` applies."""
+    return UserRead(
+        id=user.id,
+        email=user.email,
+        full_name=user.full_name,
+        phone=user.phone,
+        role_id=user.role_id,
+        role=RoleRef.model_validate(user.role),
+        is_active=user.is_active,
+        editable=actor.can(Permission.USERS_MANAGE) and actor.holds_everything_in(user.role),
+    )
+
+
+def _me(session: TenantSession, user: User) -> Me:
+    return Me(
+        user=_user_out(user, user),
+        role=_roles_out(session, user, [user.role])[0],
+        tenant=TenantRead.model_validate(session.get(Tenant, user.tenant_id)),
+    )
+
+
 @auth.get("/me", response_model=Me, operation_id="me")
 def me(user: CurrentUser, session: TenantSession) -> Any:
     """Who is signed in, what their role allows, and their company's settings."""
-    return Me.model_validate({"user": user, "role": user.role, "tenant": session.get(Tenant, user.tenant_id)})
+    return _me(session, user)
+
+
+@auth.patch("/me", response_model=Me, operation_id="update_me")
+def update_me(payload: MeUpdate, user: CurrentUser, session: TenantSession) -> Any:
+    """Change your own name and phone. Nothing else about yourself can be changed here."""
+    changes = payload.model_dump(exclude_unset=True)
+    reject_nulls(User, changes)
+    for key, value in changes.items():
+        setattr(user, key, value)
+    session.flush()
+    return _me(session, user)
 
 
 @auth.get("/navigation", response_model=list[NavSection], operation_id="navigation")
@@ -184,6 +262,7 @@ def _role_to_give(session: TenantSession, actor: User, role_id: UUID) -> Role:
 )
 def list_users(
     session: TenantSession,
+    actor: CurrentUser,
     q: Search = None,
     role_id: UUID | None = None,
     is_active: bool | None = None,
@@ -197,7 +276,32 @@ def list_users(
         stmt = stmt.where(User.role_id == role_id)
     if is_active is not None:
         stmt = stmt.where(User.is_active == is_active)
-    return paginate(session, stmt, limit, offset)
+    page = paginate(session, stmt, limit, offset)
+    return Page(items=[_user_out(actor, u) for u in page.items], total=page.total, limit=limit, offset=offset)
+
+
+@people.get("", response_model=Page[Person], operation_id="list_people")
+def list_people(
+    session: TenantSession,
+    q: Search = None,
+    can: Permission | None = None,
+    include_inactive: bool = False,
+    limit: Limit = 50,
+    offset: Offset = 0,
+) -> Any:
+    """Colleagues' names for pickers and filters. Open to every signed-in user: no email, no phone."""
+    stmt = (
+        select(User.id, User.full_name, Role.name.label("role"), User.is_active)
+        .join(Role, Role.id == User.role_id)
+        .order_by(User.full_name, User.id)
+    )
+    if q:
+        stmt = stmt.where(search_filter([User.full_name], q))
+    if can is not None:
+        stmt = stmt.where(literal(can.value) == any_(Role.permissions))
+    if not include_inactive:
+        stmt = stmt.where(User.is_active)
+    return paginate_rows(session, stmt, Person, limit, offset)
 
 
 @users.post(
@@ -218,7 +322,7 @@ def create_user(payload: UserCreate, session: TenantSession, actor: CurrentUser)
     )
     session.add(user)
     session.flush()
-    return user
+    return _user_out(actor, user)
 
 
 @users.get(
@@ -227,8 +331,8 @@ def create_user(payload: UserCreate, session: TenantSession, actor: CurrentUser)
     dependencies=[require(Permission.USERS_VIEW)],
     operation_id="read_user",
 )
-def read_user(user_id: UUID, session: TenantSession) -> Any:
-    return get_or_404(session, User, user_id)
+def read_user(user_id: UUID, session: TenantSession, actor: CurrentUser) -> Any:
+    return _user_out(actor, get_or_404(session, User, user_id))
 
 
 @users.patch(
@@ -265,7 +369,7 @@ def update_user(user_id: UUID, payload: UserUpdate, session: TenantSession, acto
         setattr(user, key, value)
     session.flush()
     session.refresh(user)
-    return user
+    return _user_out(actor, user)
 
 
 # --- roles -------------------------------------------------------------------------------------------
@@ -277,24 +381,38 @@ def update_user(user_id: UUID, payload: UserUpdate, session: TenantSession, acto
     dependencies=[require(Permission.USERS_VIEW)],
     operation_id="list_roles",
 )
-def list_roles(session: TenantSession) -> Any:
-    return session.scalars(select(Role).order_by(Role.name)).all()
+def list_roles(session: TenantSession, actor: CurrentUser) -> Any:
+    return _roles_out(session, actor, list(session.scalars(select(Role).order_by(Role.name)).all()))
 
 
 @roles.get(
     "/permissions",
     response_model=list[PermissionInfo],
-    dependencies=[require(Permission.USERS_VIEW)],
     operation_id="list_permissions",
 )
-def list_permissions() -> Any:
-    """Every permission a role can be given, grouped and described for the role editor."""
+def list_permissions(_: CurrentUser) -> Any:
+    """Every permission a role can be given, grouped and described. Any signed-in user may read it:
+    it is fixed text, and the account page uses it to say what the person's own role allows."""
     return [
         PermissionInfo(
-            code=code, group=group, label=label, description=description, requires=REQUIRES.get(code)
+            code=code,
+            group=group,
+            label=label,
+            description=description,
+            requires=list(REQUIRES.get(code, ())),
         )
         for code, (group, label, description) in DESCRIPTIONS.items()
     ]
+
+
+@roles.get(
+    "/{role_id}",
+    response_model=RoleRead,
+    dependencies=[require(Permission.USERS_VIEW)],
+    operation_id="read_role",
+)
+def read_role(role_id: UUID, session: TenantSession, actor: CurrentUser) -> Any:
+    return _roles_out(session, actor, [get_or_404(session, Role, role_id)])[0]
 
 
 def _permissions_to_store(actor: User, chosen: set[Permission]) -> list[str]:
@@ -321,7 +439,7 @@ def create_role(payload: RoleCreate, session: TenantSession, actor: CurrentUser)
     role = Role(name=payload.name, permissions=_permissions_to_store(actor, payload.permissions))
     session.add(role)
     session.flush()
-    return role
+    return _roles_out(session, actor, [role])[0]
 
 
 @roles.patch(
@@ -350,4 +468,27 @@ def update_role(role_id: UUID, payload: RoleUpdate, session: TenantSession, acto
         role.permissions = _permissions_to_store(actor, payload.permissions)
     session.flush()
     session.refresh(role)
-    return role
+    return _roles_out(session, actor, [role])[0]
+
+
+@roles.delete(
+    "/{role_id}",
+    status_code=204,
+    dependencies=[require(Permission.ROLES_MANAGE)],
+    operation_id="delete_role",
+)
+def delete_role(role_id: UUID, session: TenantSession, actor: CurrentUser) -> None:
+    """Remove a role nobody holds. The Administrator role stays."""
+    role = get_or_404(session, Role, role_id)
+    if role.name == ADMIN_ROLE:
+        raise ConflictError(f"The {ADMIN_ROLE} role cannot be removed.", code="fixed_role")
+    holders = _role_counts(session, [role.id]).get(role.id, 0)
+    if holders:
+        who = "1 person holds" if holders == 1 else f"{holders} people hold"
+        raise ConflictError(f"{who} this role. Give them another role first.", code="role_in_use")
+    if not actor.holds_everything_in(role):
+        raise ForbiddenError(
+            "You cannot change a role that allows more than your own.", code="role_above_own"
+        )
+    session.delete(role)
+    session.flush()

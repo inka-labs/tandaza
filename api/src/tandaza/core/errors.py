@@ -183,6 +183,15 @@ def _words(name: str) -> str:
     return name.removesuffix("_id").replace("_", " ")
 
 
+def _singular(plural: str) -> str:
+    """territories -> territory, price lists -> price list. The last word is the only one that changes."""
+    return plural.removesuffix("ies") + "y" if plural.endswith("ies") else plural.removesuffix("s")
+
+
+def _duplicate_message(table: str, field: str | None) -> str:
+    return f"Another {_singular(_words(table))} already has this {_words(field or 'value')}."
+
+
 def _unique_rules() -> dict[str, tuple[str, str | None, str | None]]:
     """Every unique constraint and unique index by name: (table, field to blame, custom message).
 
@@ -218,10 +227,7 @@ def _integrity_body(exc: IntegrityError) -> tuple[int, ErrorResponse]:
         if rule is None:  # a primary key: the client-made id is already taken
             return 409, ErrorResponse(code="conflict", detail="That id is already in use.")
         table, field, custom = rule
-        message = (
-            custom
-            or f"Another {_words(table).removesuffix('s')} already has this {_words(field or 'value')}."
-        )
+        message = custom or _duplicate_message(table, field)
         problems = [FieldProblem(field=field, message=message, type="already_exists")] if field else []
         return 409, ErrorResponse(code="already_exists", detail=message, fields=problems)
     if sqlstate == _NOT_NULL:

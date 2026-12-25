@@ -42,20 +42,22 @@ ALL_PERMISSIONS: frozenset[Permission] = frozenset(Permission)
 
 P = Permission
 
-# A permission that is useless without another. Saving a role adds what its permissions need, so a
-# role can never hold "see everyone's orders" without "see orders".
-REQUIRES: dict[Permission, Permission] = {
-    P.USERS_MANAGE: P.USERS_VIEW,
-    P.ROLES_MANAGE: P.USERS_VIEW,
-    P.GEOGRAPHY_MANAGE: P.GEOGRAPHY_VIEW,
-    P.CUSTOMERS_MANAGE: P.CUSTOMERS_VIEW,
-    P.CATALOG_MANAGE: P.CATALOG_VIEW,
-    P.INVENTORY_MANAGE: P.INVENTORY_VIEW,
-    P.ORDERS_VIEW_ALL: P.ORDERS_VIEW,
-    P.ORDERS_CREATE: P.ORDERS_VIEW,
-    P.PAYMENTS_VIEW_ALL: P.PAYMENTS_VIEW,
-    P.PAYMENTS_CREATE: P.PAYMENTS_VIEW,
-    P.PAYMENTS_CONFIRM: P.PAYMENTS_VIEW_ALL,
+# A permission that is useless without others. Saving a role adds what its permissions need, so a
+# role can never hold "see everyone's orders" without "see orders", nor "make sales" without being able
+# to look up customers, stock and products.
+REQUIRES: dict[Permission, tuple[Permission, ...]] = {
+    P.USERS_MANAGE: (P.USERS_VIEW,),
+    P.ROLES_MANAGE: (P.USERS_VIEW,),
+    P.GEOGRAPHY_MANAGE: (P.GEOGRAPHY_VIEW,),
+    P.CUSTOMERS_MANAGE: (P.CUSTOMERS_VIEW,),
+    P.CATALOG_MANAGE: (P.CATALOG_VIEW,),
+    P.INVENTORY_MANAGE: (P.INVENTORY_VIEW, P.CATALOG_VIEW),
+    P.ORDERS_VIEW_ALL: (P.ORDERS_VIEW,),
+    P.ORDERS_CREATE: (P.ORDERS_VIEW, P.CUSTOMERS_VIEW, P.INVENTORY_VIEW, P.CATALOG_VIEW),
+    P.PAYMENTS_VIEW_ALL: (P.PAYMENTS_VIEW,),
+    P.PAYMENTS_CREATE: (P.PAYMENTS_VIEW, P.CUSTOMERS_VIEW, P.BALANCES_VIEW),
+    P.PAYMENTS_CONFIRM: (P.PAYMENTS_VIEW_ALL,),
+    P.BALANCES_VIEW: (P.CUSTOMERS_VIEW,),
 }
 
 
@@ -64,10 +66,10 @@ def with_required(permissions: Iterable[Permission]) -> frozenset[Permission]:
     result = set(permissions)
     pending = list(result)
     while pending:
-        needed = REQUIRES.get(pending.pop())
-        if needed is not None and needed not in result:
-            result.add(needed)
-            pending.append(needed)
+        for needed in REQUIRES.get(pending.pop(), ()):
+            if needed not in result:
+                result.add(needed)
+                pending.append(needed)
     return frozenset(result)
 
 

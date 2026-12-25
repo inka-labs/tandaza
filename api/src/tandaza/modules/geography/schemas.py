@@ -1,7 +1,6 @@
 from uuid import UUID
 
 from tandaza.core.schemas import Name, ReadSchema, Schema
-from tandaza.modules.org.schemas import UserRef
 
 
 class RegionRef(ReadSchema):
@@ -13,6 +12,14 @@ class TerritoryRef(ReadSchema):
     id: UUID
     name: str
     region: RegionRef
+
+
+class AssignedUser(ReadSchema):
+    """The person who works a route. Carries `is_active` so a route held by a switched-off person shows."""
+
+    id: UUID
+    full_name: str
+    is_active: bool
 
 
 class RouteRef(ReadSchema):
@@ -60,7 +67,7 @@ class RouteRead(ReadSchema):
     territory: TerritoryRef
     name: str
     assigned_user_id: UUID | None
-    assigned_user: UserRef | None
+    assigned_user: AssignedUser | None
     is_active: bool
 
 

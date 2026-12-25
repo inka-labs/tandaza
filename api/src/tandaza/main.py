@@ -14,7 +14,7 @@ from tandaza.modules.catalog.router import router as catalog
 from tandaza.modules.customers.router import router as customers
 from tandaza.modules.geography.router import router as geography
 from tandaza.modules.inventory.router import router as inventory
-from tandaza.modules.org.router import auth, roles, users
+from tandaza.modules.org.router import auth, people, roles, users
 from tandaza.modules.overview.router import router as overview
 from tandaza.modules.sales.router import router as orders
 
@@ -38,6 +38,7 @@ def create_app() -> FastAPI:
         auth,
         overview,
         users,
+        people,
         roles,
         geography,
         customers,
