@@ -4,7 +4,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import type { Attention as AttentionData, LowStock } from "@/api/generated/model";
-import { formatWhen, shortName, useCan, useCompany } from "@/lib";
+import { stampDetail, useCan, useCompany } from "@/lib";
 import { Money, Panel, Problem, Serial, Skeleton, Stamp } from "@/ui";
 
 interface LineProps {
@@ -82,10 +82,6 @@ export function Attention({ attention, loading, error, onRetry }: AttentionProps
     const lines: ReactNode[] = [];
 
     rejected.forEach((payment, index) => {
-      const when = payment.rejected_at
-        ? formatWhen(payment.rejected_at, "date", timezone).replace(/ \d{4}$/, "")
-        : null;
-      const who = payment.rejected_by ? shortName(payment.rejected_by.full_name) : null;
       lines.push(
         <Line
           key={payment.id}
@@ -97,7 +93,7 @@ export function Attention({ attention, loading, error, onRetry }: AttentionProps
               <Stamp
                 tone="rejected"
                 size="lg"
-                detail={[when, who].filter(Boolean).join(", ")}
+                detail={stampDetail(payment.rejected_at, payment.rejected_by?.full_name, timezone)}
                 className="mt-3 ml-3"
               >
                 Rejected

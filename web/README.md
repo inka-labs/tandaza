@@ -1,155 +1,275 @@
 # Tandaza web back office
 
-React 19, TypeScript 7, Vite 8, React Router 8, TanStack Query 5, Tailwind 4, Biome, Vitest 5, Playwright.
-The API client is generated from `../api/openapi.json`. This folder holds the toolchain and a placeholder
-app; product screens go in `src/features/<area>/`.
+The office's view of the business: what was sold, what was collected, what stock is on which van, who
+owes. React 19, TypeScript, Vite, React Router, TanStack Query and Tailwind 4, over the API in `../api`.
+The API client in `src/api/generated` is generated from `../api/openapi.json`.
 
-Needs Node 24.15 or newer (jsdom requires it; `npm ci` warns on older 24.x) and npm (`npm ci` once). The API must be running for `npm run dev` (`make api` in the repo
-root, port 8810).
+Read `../PRODUCT.md` for who uses this and how it should feel.
+
+## Run it
+
+Needs Node 24 and the API running (`make api` in the repo root, port 8810).
+
+```sh
+npm ci
+npm run dev          # http://127.0.0.1:8811
+```
+
+For something to look at, make the demo company and bring its trading up to now:
+
+```sh
+cd ../api && uv run tandaza seed-demo && uv run tandaza seed-today
+```
+
+`seed-demo` prints the company, the users and their password. `seed-today` can be run again at any
+time; it adds what has happened on the clock since the last run.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Dev server on http://127.0.0.1:8811 (strict port). `/api` is proxied to `TANDAZA_API_URL`, default `http://127.0.0.1:8810`. |
-| `npm run build` / `preview` | Type-check, then build to `dist/`; serve the build. |
-| `npm run typecheck` | The whole project, strict (also `e2e/` and the config files). |
-| `npm run typecheck:feature -- customers` | Only `src/features/customers` and what it imports. Use it while another feature is half-written. An unknown name fails. |
-| `npm run lint` / `lint:fix` | Biome lint and format check, failing on any finding / apply safe fixes and formatting. |
-| `npm test` / `test:watch` | Vitest (jsdom, React Testing Library). Tests sit next to the code as `*.test.ts(x)`. |
-| `npm run e2e` | Playwright, see below. |
-| `npm run api:gen` | Regenerate `src/api/generated` from `../api/openapi.json`. Run after every API change, commit the result. |
-| `npm run api:check` | Fails if `src/api/generated` is stale. Does not touch the working tree. |
-| `npm run check` | lint, typecheck, test, api:check, build, stopping at the first failure. Run before calling a change done. |
+| `npm run dev` | Dev server on 8811. `/api` is passed on to `TANDAZA_API_URL` (default `http://127.0.0.1:8810`). |
+| `npm run check` | Lint, types, unit tests, generated client up to date, build. Run before calling a change done. |
+| `npm run lint` / `lint:fix` | Biome: lint and format. `lint` fails on any finding. |
+| `npm run typecheck` | The whole project, strict. |
+| `npm run typecheck:feature -- orders` | Only `src/features/orders` and what it imports. For when another area is half-written. |
+| `npm test` | Vitest. `npx vitest run src/features/orders` runs one area's tests. |
+| `npm run e2e` | Playwright, against a real API and database. `npx playwright test e2e/orders.spec.ts` runs one file. |
+| `npm run api:gen` | Regenerate `src/api/generated` after any API change. Commit the result. |
 
-`typecheck:feature` checks types only. A feature that imports another feature's broken file will report
-that file's errors too, because it really depends on it.
+## How it is laid out
 
-## Never edit `src/api/generated`
+```
+src/
+  app/        the frame: session, sign-in, the bar and menu, routing, error screens
+  ui/         the building blocks every screen is made of        import from "@/ui"
+  lib/        the session's hooks, list state, formatting         import from "@/lib"
+  api/        http.ts (the one request function) and generated/   never edit generated/
+  features/   one folder per area of the menu; each serves the addresses under its own name
+  test/       the kit for a page's unit tests
+e2e/          browser tests, one file per area, and their fixtures
+```
 
-It is overwritten by `npm run api:gen`, is excluded from Biome, and `api:check` (part of `npm run check`)
-fails when it differs from the spec. To change what is generated, edit `orval.config.ts`,
-`src/api/http.ts` or `src/api/params.ts`, then run `api:gen`. To change an API shape, change the API,
-run `make openapi` in the repo root, then `api:gen` here.
+An area is a folder in `src/features` with a `routes.tsx` whose default export holds its `<Routes>`.
+The app finds it by the folder's name: `features/orders` serves `/orders` and everything under it, and
+is downloaded the first time someone opens it. An area imports from `@/ui`, `@/lib` and `@/api`, never
+from another area; it reaches other areas by linking to their addresses.
+
+`features/customers` is the worked example of a list, a record's own page and a form. Copy its shape.
+
+## The look
+
+The direction is called Duplicate Book, after the carbon-copy delivery and receipt books traders write
+in. It lends the screen four things and no more: its type, its palette, its density and one signature.
+`src/styles/app.css` holds the tokens; only the colours named there exist.
+
+- **Carbon** (`bg-carbon`) is the bar across the top and the primary button. One primary button a page.
+- **Serial red** is for document numbers (SO-000127, RC-000088) and nothing else: `<Serial>`.
+- **Copy tints** say whose desk a row belongs to: white for sales, pink for accounts, yellow for stores.
+  Only a list that mixes desks is tinted (the day's book, a statement), or a row that needs the stores'
+  eye (stock running low). A list of one kind of thing stays white.
+- **A document's state is a rubber stamp**: `<Stamp>`, with `orderStamp(status)` and
+  `paymentStamp(status)` to choose it. Small and straight in a list. Large, turned, and saying who and
+  when, on the document's own page. Nothing else is ever a stamp, and nothing else is ever turned.
+  A record that is switched off is not a document: it says so in words, with `<InUse>`.
+- **Figures that are data** are in the mono face: `<Money>`, `<Quantity>`, `<When>`. The currency is named
+  once, in the column heading or beside the title, never on each figure.
+- Rows are 48px, controls 40px, body text 15px. Nothing is smaller than 12px.
+
+## Rules for every screen
+
+1. **The API decides.** A screen shows and asks. It never works out a price, a tax, a total, a balance,
+   a stock level, or whether something is allowed. If a screen needs a figure, the API gives it.
+2. **Money and quantities are text from the API to the screen and back.** Never `Number()`, never
+   arithmetic, never a comparison. `<Money value="5568.00" />` writes `5,568.00` from the text.
+3. **A list is a table in a white panel**, paged by the server, with its filters and page number in the
+   address so it can be linked to and the back button works. No sorting the API does not offer.
+4. **A form is a page**, with its own address. A dialog is only for a decision that needs a reason or a
+   second look (rejecting a payment).
+5. **The server validates.** A form uses the browser's own checks (`required`, input type) and nothing
+   more. What the API says about a value is shown beside the field of that name, in the API's words.
+6. **Every state has something to say**: loading (the shape of what is coming, not a spinner), nothing
+   yet (what belongs here and how the first one arrives), nothing that matches, failed (what the API
+   said, and a way to try again), and not allowed.
+7. **Never show an action that will be refused.** Check `can("orders.create")` and leave the button out.
+   A page the role may not open shows `<NoAccessPage />` and asks the API for nothing.
+8. **Plain words.** A button names its action ("Record payment", not "Submit"). Sentence case. No
+   "successfully", no exclamation marks. Say customer, van, packet, carton, shilling.
+9. **It works from the keyboard and at 390px wide.** Real headings in order, a label on every control,
+   state never by colour alone.
+
+## A list
+
+```tsx
+const FILTERS = { q: "", status: "", customer: "" };       // every filter, with its value when unset
+
+export function OrdersPage() {
+  const can = useCan();
+  const [filters, setFilter, paging] = useListParams(FILTERS);
+  const allowed = can("orders.view");
+  const orders = useListOrders(
+    {
+      q: filters.q || undefined,                             // an unset filter is not sent
+      customer_id: isId(filters.customer) ? filters.customer : undefined,
+      limit: paging.limit,
+      offset: paging.offset,
+    },
+    { query: { enabled: allowed, placeholderData: keepPreviousData } },
+  );
+  if (!allowed) return <NoAccessPage />;
+
+  const columns: Column<OrderSummary>[] = [
+    { id: "number", header: "No.", essential: true, cell: (order) => <Link to={`/orders/${order.id}`}><Serial>{order.number}</Serial></Link> },
+    { id: "customer", header: "Customer", fill: true, under: "number", cell: (order) => <span title={order.customer.name}>{order.customer.name}</span> },
+    { id: "total", header: "Total (KSh)", align: "end", essential: true, cell: (order) => <Money value={order.total} /> },
+    { id: "status", header: "Status", under: "total", cell: (order) => { const stamp = orderStamp(order.status); return <Stamp tone={stamp.tone}>{stamp.label}</Stamp>; } },
+  ];
+
+  return (
+    <Page title="Orders" actions={can("orders.create") ? <LinkButton to="/orders/new" variant="primary">New sale</LinkButton> : null}>
+      <FilterBar search={<SearchBox value={filters.q} onChange={(q) => setFilter("q", q)} label="Search orders" placeholder="Number or customer" />}>
+        <Field label="Status"><Select value={filters.status} onChange={(e) => setFilter("status", e.target.value)}>...</Select></Field>
+      </FilterBar>
+      <Panel flush>
+        <DataTable caption="Orders" columns={columns} rows={orders.data?.items} rowKey={(order) => order.id}
+          loading={orders.isFetching && (orders.isPending || orders.isPlaceholderData)}
+          error={orders.error} onRetry={() => void orders.refetch()}
+          empty={<Empty title="No orders yet">Sales made from a van appear here.</Empty>} />
+        <Pager page={paging.page} pageSize={paging.limit} total={orders.data?.total} onPage={paging.setPage} noun="orders" />
+      </Panel>
+    </Page>
+  );
+}
+```
+
+What the columns say about a narrow screen: `essential` columns stay (give a table two, or three slim
+ones; the first takes the width left over); a column with `under: "<id>"` becomes a second line in that
+essential column; any other column is dropped. On a wide screen the column marked `fill` takes the space
+the rest leave and cuts a long name short, so a table is never wider than its panel.
+
+Address names other pages already link with, and every list uses: `q` for the search, `page`,
+`from` and `to` for dates, `customer`, `warehouse`, `product`, `route`, `rep` for a record's id, `status`
+for a document's status, and `state` (`active`, `off`, `all`) for whether records are switched off.
+
+## A form
+
+```tsx
+const create = useCreateCustomer();
+const form = useForm<Values>({ defaultValues: EMPTY });
+
+<Form error={create.error} onSubmit={form.handleSubmit((values) => create.mutate({ data: toRequest(values) }, {
+  onSuccess: (created) => { notify.done("Customer added"); void navigate(`/customers/${created.id}`); },
+}))}>
+  <Panel>
+    <FormSection title="The outlet" columns={2}>
+      <Field label="Name" name="name" required><TextInput {...form.register("name")} /></Field>
+      <Field label="Credit limit (KSh)" name="credit_limit"><DecimalInput {...form.register("credit_limit")} /></Field>
+    </FormSection>
+  </Panel>
+  <FormActions>
+    <Button type="submit" variant="primary" loading={create.isPending}>Add customer</Button>
+    <LinkButton to="/customers" variant="quiet">Cancel</LinkButton>
+  </FormActions>
+</Form>
+```
+
+That is all the wiring there is. `<Form error>` takes what the API answered, and `<Field name>` is the
+API's name for the value (its key in the request body; a dotted path such as `lines.0.quantity` for a
+value in a list). When a save is refused, each message appears beside its field, the first field at
+fault takes the keyboard, a message about something with no field on the screen is shown at the top
+(so none can be lost), and a message goes when its field is edited. A field that may be left empty is
+marked "optional" for you.
+
+- Send text as typed. `orNull(text)` gives the trimmed text, or null for an optional field left empty.
+- On an edit, send only what changed: `only(toRequest(values), Object.keys(form.formState.dirtyFields))`.
+- A choice from a long list (a customer, a product) is a `<Picker>` inside a `<Field>`; a choice from a
+  short one is a `<Select>`.
+- A control in a table cell, named by its column heading, is `<Field label="Quantity" labelHidden name=...>`.
+- A document made here that the phone app can also make (an order, a payment, a stock movement) takes a
+  client-made `id`. Make one `crypto.randomUUID()` when the form opens and send it with every try, so a
+  save that is sent twice is stored once.
+
+## Building blocks
+
+| Block | For |
+|---|---|
+| `Page` | Every screen: its title (also the browser tab's), `meta`, `actions`, `back`, and `width="form"` for a form. |
+| `Panel` | A white page on the paper ground. `flush` for a table. Never one inside another. |
+| `DataTable`, `Pager`, `SearchBox`, `FilterBar` | A list. |
+| `Form`, `Field`, `FormSection`, `FormActions` | A form. |
+| `TextInput`, `DecimalInput`, `DateInput`, `DateTimeInput`, `PasswordInput`, `Textarea`, `Select`, `Checkbox`, `Picker` | Controls. Each goes in a `Field`, except `Checkbox`, which brings its own label. |
+| `Button`, `LinkButton` | `primary` (one a page), `secondary`, `quiet` (a way out), `danger` (undoes or refuses). |
+| `Money`, `Quantity`, `When`, `Serial` | Figures and document numbers. |
+| `Stamp`, `orderStamp`, `paymentStamp` | A document's state. `landing` plays the press-in once, when the person has just made the decision. |
+| `InUse` | Whether a record is active or switched off. |
+| `Facts`, `Fact` | A record's details as labels and values. An empty one says "Not set". |
+| `Empty`, `Problem`, `Skeleton` | Nothing here, something failed, something is coming. |
+| `NoAccessPage`, `NotFoundPage` | A page the role may not open; an address with nothing behind it (also for a 404 from the API). |
+| `Dialog`, `Menu`, `notify.done`, `notify.problem` | A decision that needs a reason, a few actions behind a button, a short message after an action. |
+
+From `@/lib`: `useCan`, `useSession`, `useCompany` (name, time zone, currency), `useListParams`, `isId`,
+`orNull`, `only`, and the formatting behind the figures (`formatMoney`, `formatDay`, `todayIn`,
+`shiftDay`, `shortName`, `stampDetail`, `momentFromInput`, `inputFromMoment`).
+
+Compose screens from these. Do not restyle them, and do not build a second version of one. If something
+is missing, add it to `src/ui` for every area to use.
 
 ## Calling the API
 
-Hooks are named after the API's `operationId`: `list_customers` is `useListCustomers`, `create_order` is
-`useCreateOrder`. They live in `src/api/generated/endpoints/<tag>/<tag>.ts`; types are in
-`src/api/generated/model`. A hook resolves to the response body itself (`data.items`, not
-`data.data.items`). Money and quantities are decimal strings (`"5000.00"`); never convert them to numbers.
+A hook is named after the API's operation: `list_orders` is `useListOrders`, `create_order` is
+`useCreateOrder`. They are in `src/api/generated/endpoints/<tag>/<tag>.ts`, with their types in
+`src/api/generated/model`. A query's parameters are its first argument and its options go in
+`{ query: {...} }`. A mutation is called with `{ data }`, or `{ itemId, data }` for one record.
 
-Every request goes through `http()` in `src/api/http.ts`: same-origin `/api/v1/...` URLs, parsed JSON
-(`undefined` for 204), `ApiError` for any non-2xx. Query parameters that are `undefined` or `null` are left
-out of the URL.
+- A hook resolves to the response body itself: `orders.data.items`.
+- Every failure is an `ApiError` with `status`, `code` (for code to branch on), `detail` (a sentence a
+  person can be shown) and `fields`. `<Problem error>`, `<Form error>` and `notify.problem(error)` show
+  it; a page rarely needs to look inside.
+- **Nothing is refreshed by hand.** After any save, everything that was fetched is marked out of date
+  and what is on screen is asked for again (`src/app/queryClient.ts`). The records lean on each other
+  too much for a page to know what its change touched.
+- The API answers 404 for a record of another company exactly as for one that does not exist. Show
+  `<NotFoundPage>`; never "not allowed".
+
+## Signing in
+
+The access token lasts fifteen minutes and lives only in memory. The refresh token is an http-only
+cookie that scripts cannot read. `src/api/http.ts` sends every request, and when the API says the
+token has expired it renews it once, however many requests are waiting, and sends them again.
+`src/app/SessionProvider.tsx` checks for a saved sign-in when the app opens and renews the token
+before it runs out. Nothing that can sign anyone in is ever put in `localStorage`.
+
+The menu comes from `GET /auth/navigation`, so each role sees its own, and `useCan()` answers from the
+role's permissions. Both are a courtesy to the person: the API checks every request again.
+
+## Tests
+
+**A page's unit test** (`src/features/<area>/*.test.tsx`) renders it signed in, with the permissions the
+test chooses and an API that answers what the test says:
 
 ```tsx
-import { useQueryClient } from "@tanstack/react-query";
-import {
-  getListCustomersQueryKey,
-  useCreateCustomer,
-  useListCustomers,
-  useUpdateCustomer,
-} from "@/api/generated/endpoints/customers/customers";
-import { ApiError } from "@/api/http";
-
-// A query with parameters. Parameters are the first argument; query options go in { query: {...} }.
-function CustomerList({ search }: { search: string }) {
-  const { data, error, isPending } = useListCustomers({ q: search || undefined, limit: 50, is_active: true });
-  if (isPending) return <p>Loading</p>;
-  if (error) return <p role="alert">{error.detail}</p>; // error is an ApiError
-  return <ul>{data.items.map((c) => <li key={c.id}>{c.name}: {c.credit_limit}</li>)}</ul>;
-}
-
-// A mutation with a body (the body goes in `data`, path parameters next to it), then invalidating lists.
-function AddCustomer() {
-  const queryClient = useQueryClient();
-  const create = useCreateCustomer({
-    mutation: { onSuccess: () => queryClient.invalidateQueries({ queryKey: getListCustomersQueryKey() }) },
-  });
-  const update = useUpdateCustomer();
-
-  async function save() {
-    try {
-      const created = await create.mutateAsync({ data: { code: "C001", name: "Mama Njeri Shop", credit_limit: "5000.00" } });
-      await update.mutateAsync({ itemId: created.id, data: { name: "Mama Njeri Duka" } });
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 422) showMessage(error.code, error.detail);
-      else throw error;
-    }
-  }
-  return <button type="button" onClick={save}>Save</button>;
-}
+const api = mockApi({ "GET /api/v1/customers": () => ({ items: [], total: 0, limit: 25, offset: 0 }) });
+renderPage(<CustomersRoutes />, { path: "/customers?q=shop", route: "/customers/*", permissions: ["customers.view"] });
+expect(await screen.findByText("No customers match")).toBeInTheDocument();
+expect(api.to("GET /api/v1/customers")[0]?.url.searchParams.get("q")).toBe("shop");
 ```
 
-`getListCustomersQueryKey()` without arguments is a prefix of every customer-list key, so it refreshes
-all of them; pass the same parameters to refresh one.
+`refusal(409, "already_exists", "Another customer already has this code.", [{ field: "code", message }])`
+is an API error for a handler to return. A request the test did not expect fails it by name.
 
-**Signing in.** `useLogin` returns `{ access_token, token_type, expires_in }`. Call
-`setAccessToken(token.access_token)` from `src/api/http.ts`; every later request then sends
-`Authorization: Bearer ...`. `setAccessToken(null)` signs out. Token refresh will be added inside `http()`.
+**A browser test** (`e2e/<area>.spec.ts`) runs against a real API (port 8812, database `tandaza_e2e`) and
+its own dev server (8813), both started for you and left alone if already running. Import `test` and
+`expect` from `./fixtures`, which gives each test file a company of its own:
 
-**`ApiError`** has `status`, `code`, `detail` (a readable string) and `body` (the raw parsed body). Two
-error shapes exist today and both are mapped: `{detail: string, code: string}` keeps its code;
-FastAPI's validation shape `{detail: [{loc, msg, type}]}` becomes code `validation_error` and a detail like
-`name: Field required`. A body that is not JSON gives code `error` and the text as detail.
+| Fixture | What it is |
+|---|---|
+| `signIn(path?, person?)` | Open the app at a path, signed in as the administrator or as `person`. |
+| `person(role)` | A user holding one of the company's roles: "Supervisor", "Accountant", "Storekeeper", "Sales Rep". |
+| `api` | `get`, `post`, `patch`, `put` as the administrator, for setting up and for checking what was stored. |
+| `trading` | A product with prices, a main store, a loaded van and a customer: enough to sell. |
+| `expectAccessible()` | Fails on any accessibility rule a machine can check on the page in view. |
+| `company` | The company's short name and its administrator's sign-in. |
 
-**No zod schemas are generated.** The spec describes request decimals as `number | string` with no pattern
-on the string, so generated schemas accept `"abc"`, `"-5"` and floats for money fields. Until the API
-describes decimals as pattern strings, write form schemas by hand (zod and react-hook-form are installed).
-
-## Browser tests
-
-`npm run e2e` starts two servers and reuses either when already running: the API on 8812 (database
-`tandaza_e2e`; migrations are applied first) and a web server on 8813 proxying to it. The dev API (8810) and
-dev web (8811) are never touched. Chromium only, 1440x900.
-
-The API is run from `../api`; set `TANDAZA_E2E_API_DIR` to use another checkout, for example a frozen copy
-while `../api` is being edited:
-
-```sh
-TANDAZA_E2E_API_DIR=/path/to/api-copy npm run e2e
-```
-
-`e2e/fixtures.ts` gives every test two fixtures, imported in place of Playwright's:
-
-- `company`: `{ slug, adminEmail, password }` of a brand-new company, created with
-  `uv run tandaza create-tenant` on the first use in each test file. Each test file gets its own company
-  (per worker, if Playwright spreads a file over several workers), so tests never see each other's data
-  and never touch the demo company.
-- `api`: a client signed in as that company's administrator: `get`, `post`, `patch`, `put`, returning
-  parsed JSON and throwing an error that contains the response body on an unexpected status. Pass
-  `{ expect: 404 }` to expect a status, `{ query: { q: "x" } }` for a query string.
-
-```ts
-import { expect, test } from "./fixtures";
-
-test("a customer created through the API is found", async ({ api, company, request }) => {
-  await api.post("/api/v1/customers", { code: "C001", name: "Mama Njeri Shop" });
-  const found = await api.get<{ items: { name: string }[] }>("/api/v1/customers", { query: { q: "njeri" } });
-  expect(found.items).toHaveLength(1);
-  // The browser or `request` goes through the web server's /api proxy, like the real app:
-  const login = await request.post("/api/v1/auth/login", {
-    data: { tenant: company.slug, email: company.adminEmail, password: company.password },
-  });
-  expect(login.status()).toBe(200);
-});
-```
-
-Companies pile up in `tandaza_e2e`; that is intended (isolation is by company, not by cleanup).
-
-## Layout
-
-```
-src/main.tsx, App.tsx    placeholder: router + QueryClientProvider (will be replaced)
-src/styles/app.css       Tailwind entry; design tokens go in its @theme block
-src/api/http.ts          the one request function, ApiError, setAccessToken
-src/api/params.ts        query-string serializer used by the generated code
-src/api/generated/       orval output, never edited
-src/features/<area>/     one folder per product area
-src/test/setup.ts        Vitest setup
-e2e/                     Playwright tests and fixtures
-scripts/                 helpers behind api:gen, api:check, typecheck:feature
-```
-
-Import with `@/...` for `src/...` (TypeScript, Vite and Vitest all read it from `tsconfig.json`).
+A test makes the data it needs through `api`, acts through the page, and where it matters reads back
+through `api` what was stored. Tests in one file share a company, so none may depend on another having
+run, or not run, before it.

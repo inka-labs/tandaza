@@ -10,6 +10,7 @@ export {
   momentFromInput,
   shiftDay,
   shortName,
+  stampDetail,
   todayIn,
   unitFor,
   words,

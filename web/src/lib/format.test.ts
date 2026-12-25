@@ -8,6 +8,7 @@ import {
   momentFromInput,
   shiftDay,
   shortName,
+  stampDetail,
   unitFor,
   words,
 } from "@/lib/format";
@@ -70,6 +71,13 @@ describe("names and codes", () => {
     expect(shortName("Kamau Njoroge")).toBe("K. Njoroge");
     expect(shortName("Hassan  Ali Abdi")).toBe("H. Abdi");
     expect(shortName("Wanjiru")).toBe("Wanjiru");
+  });
+
+  it("writes the line under a large stamp from what is known", () => {
+    expect(stampDetail("2026-12-17T11:52:00Z", "Kamau Njoroge", "Africa/Nairobi")).toBe("17 Dec, K. Njoroge");
+    expect(stampDetail("2026-12-17T22:30:00Z", null, "Africa/Nairobi")).toBe("18 Dec");
+    expect(stampDetail(null, "Hassan Abdi", "Africa/Nairobi")).toBe("H. Abdi");
+    expect(stampDetail(null, undefined, "Africa/Nairobi")).toBeUndefined();
   });
 
   it("writes a stored code in words", () => {

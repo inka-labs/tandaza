@@ -92,6 +92,21 @@ export function shiftDay(day: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+/**
+ * The line under a large stamp: when the decision was made and by whom, e.g. "17 Dec, K. Njoroge".
+ * Either part may be missing (an order cancelled before that was recorded has neither); what is
+ * known is written, and nothing at all gives undefined, so the stamp simply has no second line.
+ */
+export function stampDetail(
+  at: string | null | undefined,
+  by: string | null | undefined,
+  timeZone: string,
+): string | undefined {
+  const when = at ? formatWhen(at, "date", timeZone).replace(/ \d{4}$/, "") : null;
+  const who = by ? shortName(by) : null;
+  return [when, who].filter(Boolean).join(", ") || undefined;
+}
+
 /** "Kamau Njoroge" becomes "K. Njoroge": how a name is written on a stamp. */
 export function shortName(fullName: string): string {
   const parts = fullName.trim().split(/\s+/);
