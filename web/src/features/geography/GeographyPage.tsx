@@ -1,7 +1,7 @@
 // Regions, territories and routes on one page, side by side, with who works each route. Selecting a
 // region or a territory is a link, so the view can be shared and the back button steps through it.
 
-import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import {
   useListRegions,
@@ -15,7 +15,7 @@ import {
 } from "@/api/generated/endpoints/geography/geography";
 import { useListPeople } from "@/api/generated/endpoints/users/users";
 import { ApiError } from "@/api/http";
-import { isId, useCan, useListParams } from "@/lib";
+import { isId, PAGE_SIZE, pageFromParam, useCan, useListParams } from "@/lib";
 import {
   Button,
   Field,
@@ -44,20 +44,12 @@ const FILTERS = {
   territory_page: "",
 };
 
-const PAGE_SIZE = 25;
-
-function pageNumber(text: string): number {
-  const asked = Number.parseInt(text, 10);
-  return Number.isFinite(asked) && asked > 1 ? asked : 1;
-}
-
 function isMissing(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
 
 export function GeographyPage() {
   const can = useCan();
-  const queryClient = useQueryClient();
   const [filters, setFilter, paging] = useListParams(FILTERS);
   const [searchParams, setSearchParams] = useSearchParams();
   const allowed = can("geography.view");
@@ -66,8 +58,8 @@ export function GeographyPage() {
   const region = isId(filters.region) ? filters.region : "";
   const territory = isId(filters.territory) ? filters.territory : "";
   const rep = filters.rep === NO_REP || isId(filters.rep) ? filters.rep : "";
-  const regionPage = pageNumber(filters.region_page);
-  const territoryPage = pageNumber(filters.territory_page);
+  const regionPage = pageFromParam(filters.region_page);
+  const territoryPage = pageFromParam(filters.territory_page);
   const isActive = IS_ACTIVE[filters.state];
 
   const regions = useListRegions(
@@ -145,11 +137,8 @@ export function GeographyPage() {
         { itemId: id, data: { is_active: active } },
         {
           onSuccess: () => notify.done(`${name} switched ${active ? "on" : "off"}`),
-          onError: (error) => {
-            notify.problem(error);
-            // The record is gone or was never ours: what is on screen is out of date.
-            if (isMissing(error)) void queryClient.invalidateQueries();
-          },
+          // Whatever the API said is shown. The lists are asked for again by the app, as after any save.
+          onError: (error) => notify.problem(error),
         },
       );
   }
@@ -169,7 +158,7 @@ export function GeographyPage() {
   });
 
   const filtered = rep !== "" || filters.q !== "";
-  const clear = () => setFilter({ rep: "", q: "", state: "active", region_page: "", territory_page: "" });
+  const clear = () => setFilter({ rep: "", q: "" });
   const regionName = regionRead.data?.name;
   const territoryName = territoryRead.data?.name;
   const routesTitle = territory
@@ -195,17 +184,8 @@ export function GeographyPage() {
         ) : null
       }
     >
-      <FilterBar
-        active={(rep !== "" ? 1 : 0) + (filters.state !== FILTERS.state ? 1 : 0)}
-        search={
-          <SearchBox
-            value={filters.q}
-            onChange={(q) => setFilter({ q, region_page: "", territory_page: "" })}
-            label="Search routes"
-            placeholder="Route name"
-          />
-        }
-      >
+      {/* Whether switched-off records show applies to all three lists; the search and rep are the routes'. */}
+      <div className="mb-4 flex">
         <Field label="Show">
           <Select
             value={filters.state}
@@ -218,24 +198,7 @@ export function GeographyPage() {
             <option value="all">All</option>
           </Select>
         </Field>
-        <Field label="Rep">
-          <Select value={rep} onChange={(event) => setFilter("rep", event.target.value)}>
-            <option value="">All reps</option>
-            <option value={NO_REP}>No rep</option>
-            {people.data?.items.map((person) => (
-              <option key={person.id} value={person.id}>
-                {person.full_name}
-                {person.is_active ? "" : " (switched off)"}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        {filtered || filters.state !== FILTERS.state ? (
-          <Button variant="quiet" onClick={clear}>
-            Clear filters
-          </Button>
-        ) : null}
-      </FilterBar>
+      </div>
 
       <div className="flex flex-col gap-6">
         <div className="grid items-start gap-6 lg:grid-cols-2">
@@ -271,6 +234,38 @@ export function GeographyPage() {
             territory={territory}
             filtered={filtered}
             onClear={clear}
+            filters={
+              <FilterBar
+                className="mb-0 border-b border-rule px-4 py-3"
+                active={rep !== "" ? 1 : 0}
+                search={
+                  <SearchBox
+                    value={filters.q}
+                    onChange={(q) => setFilter("q", q)}
+                    label="Search routes"
+                    placeholder="Route name"
+                  />
+                }
+              >
+                <Field label="Rep">
+                  <Select value={rep} onChange={(event) => setFilter("rep", event.target.value)}>
+                    <option value="">All reps</option>
+                    <option value={NO_REP}>No rep</option>
+                    {people.data?.items.map((person) => (
+                      <option key={person.id} value={person.id}>
+                        {person.full_name}
+                        {person.is_active ? "" : " (switched off)"}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                {filtered ? (
+                  <Button variant="quiet" onClick={clear}>
+                    Clear filters
+                  </Button>
+                ) : null}
+              </FilterBar>
+            }
             page={paging.page}
             onPage={paging.setPage}
           />

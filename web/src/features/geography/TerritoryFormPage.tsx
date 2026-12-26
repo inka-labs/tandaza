@@ -124,25 +124,17 @@ function TerritoryForm({
       notify.done(`${record.name} ${done}`);
       void navigate(`/geography?region=${record.region_id}&territory=${record.id}`);
     };
-    // The region named does not exist (switched off or removed since the list was read): choose again.
-    const refused = (error: Error) => {
-      if (error instanceof ApiError && error.fields.some((one) => one.field === "region_id"))
-        void regions.refetch();
-    };
     if (territory) {
       const changed = Object.keys(dirtyFields);
       if (changed.length === 0) {
         void navigate(`/geography?region=${territory.region_id}&territory=${territory.id}`);
         return;
       }
-      update.mutate(
-        { itemId: territory.id, data: only(request, changed) },
-        { onSuccess: saved("saved"), onError: refused },
-      );
+      update.mutate({ itemId: territory.id, data: only(request, changed) }, { onSuccess: saved("saved") });
     } else {
       create.mutate(
         { data: { region_id: request.region_id, name: request.name } },
-        { onSuccess: saved("added"), onError: refused },
+        { onSuccess: saved("added") },
       );
     }
   }

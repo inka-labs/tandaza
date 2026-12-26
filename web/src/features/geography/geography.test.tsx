@@ -94,6 +94,52 @@ describe("the page of regions, territories and routes", () => {
     });
   });
 
+  it("reads a side list's page number from the address and starts at the first when it is not a number", async () => {
+    const api = mockApi(listing);
+    open("/geography?region_page=abc&territory_page=-3", VIEW);
+    await screen.findByText("Kangemi");
+    expect(asked(api, "GET /api/v1/geography/regions").offset).toBe("0");
+    expect(asked(api, "GET /api/v1/geography/territories").offset).toBe("0");
+  });
+
+  it("holds a page number typed into the address under what the API accepts", async () => {
+    const api = mockApi(listing);
+    open("/geography?region_page=99999999&territory_page=99999999", VIEW);
+    await screen.findByText("Kangemi");
+
+    // 10,000,000 is the API's largest offset; past it the API answers 422.
+    for (const list of ["regions", "territories"]) {
+      expect(Number(asked(api, `GET /api/v1/geography/${list}`).offset)).toBeLessThanOrEqual(10_000_000);
+    }
+  });
+
+  it("puts each route's territory and region under its name, for a phone", async () => {
+    mockApi(listing);
+    open("/geography", VIEW);
+    const table = within(await screen.findByRole("table", { name: "Routes" }));
+    await table.findAllByText("Kangemi");
+
+    // Once as a column, once as the line under the name.
+    expect(table.getAllByText("Westlands")).toHaveLength(6);
+    expect(table.getAllByText("Nairobi")).toHaveLength(6);
+  });
+
+  it("keeps the route search and the rep inside the Routes panel", async () => {
+    mockApi(listing);
+    open("/geography", VIEW);
+    const panel = (await screen.findByRole("heading", { name: "Routes" })).closest("section");
+    expect(panel).not.toBeNull();
+    const inside = within(panel as HTMLElement);
+    expect(inside.getByRole("searchbox", { name: "Search routes" })).toBeInTheDocument();
+    expect(inside.getByLabelText("Rep")).toBeInTheDocument();
+    expect(screen.getByLabelText("Show")).toBeInTheDocument();
+    expect(
+      within(
+        screen.getByRole("table", { name: "Regions" }).closest("section") as HTMLElement,
+      ).queryByLabelText("Rep"),
+    ).toBeNull();
+  });
+
   it("shows active records unless asked otherwise, and never sends what could not be an id", async () => {
     const api = mockApi(listing);
     open("/geography?region=half-a-link&rep=nobody-in-particular", VIEW);
@@ -146,7 +192,10 @@ describe("the page of regions, territories and routes", () => {
   it("marks the chosen region in words a screen reader gets, not by colour alone", async () => {
     mockApi({ ...listing, [`GET /api/v1/geography/regions/${NAIROBI.id}`]: () => NAIROBI });
     open(`/geography?region=${NAIROBI.id}`, VIEW);
-    expect(await screen.findByRole("link", { name: "Nairobi" })).toHaveAttribute("aria-current", "true");
+    const link = await screen.findByRole("link", { name: "Nairobi" });
+    expect(link).toHaveAttribute("aria-current", "true");
+    // The shared link style, which draws the heavier underline from aria-current.
+    expect(link).toHaveClass("aria-[current]:font-bold");
   });
 
   it("puts a chosen filter in the address and goes back to the first page", async () => {
@@ -277,6 +326,8 @@ describe("the page of regions, territories and routes", () => {
 // what was said is read from the call instead.
 const said = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map(([first]) => first);
 
+// jsdom drops the space `about` puts before the record's name, so these names are matched with or without it;
+// the browser tests assert the spoken names exactly ("Switch off Kangemi").
 describe("switching a record off and on", () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -319,7 +370,7 @@ describe("switching a record off and on", () => {
     );
   });
 
-  it("asks for the lists again when the record was not found", async () => {
+  it("shows what the API said when the record was not found, and leaves asking again to the app", async () => {
     const problem = vi.spyOn(notify, "problem").mockImplementation(() => {});
     const api = mockApi({
       ...listing,
@@ -330,7 +381,9 @@ describe("switching a record off and on", () => {
     await userEvent.click(screen.getByRole("button", { name: "Switch off Kangemi" }));
 
     await waitFor(() => expect(said(problem)[0]).toMatchObject({ detail: "Route not found." }));
-    await waitFor(() => expect(api.to("GET /api/v1/geography/routes").length).toBeGreaterThan(1));
+    // The page does not fetch by hand; the app asks once again for what is on screen after a refusal.
+    await waitFor(() => expect(api.to("GET /api/v1/geography/routes")).toHaveLength(2));
+    expect(api.to("GET /api/v1/geography/routes")).toHaveLength(2);
   });
 });
 
@@ -415,6 +468,55 @@ describe("changing a region", () => {
   });
 });
 
+describe("changing a territory", () => {
+  const regions = { "GET /api/v1/geography/regions": () => page([NAIROBI]) };
+  const territoryAt = `GET /api/v1/geography/territories/${WESTLANDS.id}`;
+  const patchAt = `PATCH /api/v1/geography/territories/${WESTLANDS.id}`;
+
+  it("sends only the name when only the name was changed, and goes back to the territory", async () => {
+    const api = mockApi({ ...regions, [territoryAt]: () => WESTLANDS, [patchAt]: () => WESTLANDS });
+    const { router } = open(`/geography/territories/${WESTLANDS.id}/edit`, MANAGE);
+
+    const name = await screen.findByLabelText("Name");
+    expect(name).toHaveValue("Westlands");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Westlands North");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(api.to(patchAt)).toHaveLength(1));
+    expect(api.to(patchAt)[0]?.body).toEqual({ name: "Westlands North" });
+    await waitFor(() =>
+      expect(router.state.location.search).toBe(`?region=${NAIROBI.id}&territory=${WESTLANDS.id}`),
+    );
+  });
+
+  it("sends nothing when nothing was changed", async () => {
+    const api = mockApi({ ...regions, [territoryAt]: () => WESTLANDS, [patchAt]: () => WESTLANDS });
+    const { router } = open(`/geography/territories/${WESTLANDS.id}/edit`, MANAGE);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(router.state.location.search).toBe(`?region=${NAIROBI.id}&territory=${WESTLANDS.id}`),
+    );
+    expect(api.calls.filter((call) => call.method !== "GET")).toHaveLength(0);
+  });
+
+  it("says the territory was not found for an id the API does not know", async () => {
+    mockApi({ ...regions, [territoryAt]: () => refusal(404, "not_found", "Territory not found.") });
+    open(`/geography/territories/${WESTLANDS.id}/edit`, MANAGE);
+    expect(await screen.findByRole("heading", { name: "Territory not found" })).toBeInTheDocument();
+  });
+
+  it("is a page a role that may only look cannot open, and asks the API for nothing", async () => {
+    const api = mockApi({});
+    open(`/geography/territories/${WESTLANDS.id}/edit`, VIEW);
+    expect(
+      await screen.findByRole("heading", { name: "Your role cannot open this page" }),
+    ).toBeInTheDocument();
+    expect(api.calls).toHaveLength(0);
+  });
+});
+
 describe("adding a territory", () => {
   const regions = { "GET /api/v1/geography/regions": () => page([NAIROBI]) };
 
@@ -437,7 +539,7 @@ describe("adding a territory", () => {
     expect(asked(api, "GET /api/v1/geography/regions")).toMatchObject({ is_active: "true" });
   });
 
-  it("asks for the regions again when the API says the chosen one does not exist", async () => {
+  it("shows the API's sentence beside Region when the chosen one does not exist, and the app reads the regions again", async () => {
     const api = mockApi({
       ...regions,
       "POST /api/v1/geography/territories": () =>

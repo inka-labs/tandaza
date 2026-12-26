@@ -11,6 +11,7 @@ import type {
   RouteRead,
   TerritoryRead,
 } from "@/api/generated/model";
+import { PAGE_SIZE } from "@/lib";
 import { Button, type Column, DataTable, Empty, InUse, LinkButton, Pager, Panel } from "@/ui";
 import { NameLink, RowActions } from "./parts";
 
@@ -84,6 +85,7 @@ export function RegionsPanel({
       id: "name",
       header: "Region",
       essential: true,
+      fill: true,
       cell: (region) => (
         <NameLink
           to={context.to({ region: region.id, territory: null, territory_page: null, page: null })}
@@ -119,7 +121,7 @@ export function RegionsPanel({
           )
         }
       />
-      <Pager page={page} pageSize={25} total={query.data?.total} onPage={onPage} noun="regions" />
+      <Pager page={page} pageSize={PAGE_SIZE} total={query.data?.total} onPage={onPage} noun="regions" />
     </Panel>
   );
 }
@@ -149,6 +151,7 @@ export function TerritoriesPanel({
       id: "name",
       header: "Territory",
       essential: true,
+      fill: true,
       cell: (territory) => (
         <NameLink
           to={context.to({ region: territory.region.id, territory: territory.id, page: null })}
@@ -164,6 +167,8 @@ export function TerritoriesPanel({
           {
             id: "region",
             header: "Region",
+            // On a phone the region is a line under the territory, so two of the same name can be told apart.
+            under: "name",
             cell: (territory) => territory.region.name,
           } satisfies Column<TerritoryRead>,
         ]),
@@ -214,7 +219,7 @@ export function TerritoriesPanel({
           )
         }
       />
-      <Pager page={page} pageSize={25} total={query.data?.total} onPage={onPage} noun="territories" />
+      <Pager page={page} pageSize={PAGE_SIZE} total={query.data?.total} onPage={onPage} noun="territories" />
     </Panel>
   );
 }
@@ -227,6 +232,7 @@ export function RoutesPanel({
   territory,
   filtered,
   onClear,
+  filters,
   page,
   onPage,
 }: {
@@ -238,6 +244,8 @@ export function RoutesPanel({
   /** Whether the search or the Rep filter is set. */
   filtered: boolean;
   onClear: () => void;
+  /** The search and Rep filter of the routes, drawn at the head of the panel. */
+  filters: ReactNode;
   page: number;
   onPage: (page: number) => void;
 }) {
@@ -246,7 +254,8 @@ export function RoutesPanel({
       id: "name",
       header: "Route",
       essential: true,
-      cell: (route) => <span className="font-semibold break-words whitespace-normal">{route.name}</span>,
+      fill: true,
+      cell: (route) => <span className="font-semibold">{route.name}</span>,
     },
     {
       id: "rep",
@@ -255,7 +264,7 @@ export function RoutesPanel({
       under: "name",
       cell: (route) =>
         route.assigned_user ? (
-          <span className="break-words whitespace-normal">
+          <span>
             {route.assigned_user.full_name}
             {route.assigned_user.is_active ? null : <span className="text-ink-2"> (switched off)</span>}
           </span>
@@ -269,6 +278,7 @@ export function RoutesPanel({
           {
             id: "territory",
             header: "Territory",
+            under: "name",
             cell: (route) => (
               <NameLink
                 to={context.to({
@@ -289,6 +299,7 @@ export function RoutesPanel({
           {
             id: "region",
             header: "Region",
+            under: "name",
             cell: (route) => route.territory.region.name,
           } satisfies Column<RouteRead>,
         ]),
@@ -313,6 +324,7 @@ export function RoutesPanel({
 
   return (
     <Panel title={title} actions={actions} flush>
+      {filters}
       <DataTable
         caption={title}
         columns={columns}
@@ -344,7 +356,7 @@ export function RoutesPanel({
           )
         }
       />
-      <Pager page={page} pageSize={25} total={query.data?.total} onPage={onPage} noun="routes" />
+      <Pager page={page} pageSize={PAGE_SIZE} total={query.data?.total} onPage={onPage} noun="routes" />
     </Panel>
   );
 }

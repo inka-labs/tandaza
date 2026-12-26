@@ -92,7 +92,7 @@ test("add a route and give it a rep, then take the rep off", async ({ page, api,
   await expect(page.getByText(`${name} added`)).toBeVisible();
 
   // Edit: take the rep off. Only that is sent.
-  await page.getByRole("link", { name: `Edit ${name}` }).click();
+  await page.getByRole("link", { name: `Edit ${name}`, exact: true }).click();
   await expect(page.getByLabel(/^Rep/)).toContainText(person.name);
   const saved = page.waitForRequest((request) => request.method() === "PATCH");
   await page.getByRole("button", { name: "Remove rep" }).click();
@@ -162,7 +162,7 @@ test("switch a route off and on again", async ({ page, api, signIn }) => {
   await route(api, place.id, name);
   await signIn(`/geography?region=${area.id}&territory=${place.id}`);
 
-  await page.getByRole("button", { name: `Switch off ${name}` }).click();
+  await page.getByRole("button", { name: `Switch off ${name}`, exact: true }).click();
   await expect(page.getByText(`${name} switched off`)).toBeVisible();
   await expect(page.getByRole("row", { name: new RegExp(name) })).toHaveCount(0);
 
@@ -170,7 +170,7 @@ test("switch a route off and on again", async ({ page, api, signIn }) => {
   await expect(page).toHaveURL(/state=off/);
   const row = page.getByRole("row", { name: new RegExp(name) });
   await expect(row).toContainText("Switched off");
-  await page.getByRole("button", { name: `Switch on ${name}` }).click();
+  await page.getByRole("button", { name: `Switch on ${name}`, exact: true }).click();
   await expect(page.getByText(`${name} switched on`)).toBeVisible();
   await expect(row).toHaveCount(0);
 
@@ -200,6 +200,34 @@ test("add a region, then a territory in it, then a route in that", async ({ page
   await expect(page.getByRole("row", { name: new RegExp(n) })).toContainText("No rep");
 });
 
+test("change a territory's name and move it to another region", async ({ page, api, signIn }) => {
+  const from = await region(api);
+  const to = await region(api);
+  const place = await territory(api, from.id);
+  await signIn(`/geography?region=${from.id}`);
+
+  await page.getByRole("link", { name: `Edit ${place.name}`, exact: true }).click();
+  await expect(page.getByLabel("Name")).toHaveValue(place.name);
+  const renamed = unique("Renamed");
+  await page.getByLabel("Name").fill(renamed);
+  const saved = page.waitForRequest((request) => request.method() === "PATCH");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  expect((await saved).postDataJSON()).toEqual({ name: renamed });
+  await expect(page.getByText(`${renamed} saved`)).toBeVisible();
+
+  await page.getByRole("link", { name: `Edit ${renamed}`, exact: true }).click();
+  await page.getByLabel(/^Region/).selectOption({ label: to.name });
+  const moved = page.waitForRequest((request) => request.method() === "PATCH");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  expect((await moved).postDataJSON()).toEqual({ region_id: to.id });
+
+  await expect(page).toHaveURL(new RegExp(`region=${to.id}`));
+  const stored = await api.get<{ name: string; region_id: string }>(
+    `/api/v1/geography/territories/${place.id}`,
+  );
+  expect(stored).toMatchObject({ name: renamed, region_id: to.id });
+});
+
 test("a role that may look but not change sees no way to change", async ({ page, api, person, signIn }) => {
   const area = await region(api);
   const place = await territory(api, area.id);
@@ -213,9 +241,11 @@ test("a role that may look but not change sees no way to change", async ({ page,
   await expect(page.getByRole("link", { name: /^Edit/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Switch o/ })).toHaveCount(0);
 
-  await page.goto("/geography/routes/new");
-  await expect(page.getByRole("heading", { name: "Your role cannot open this page" })).toBeVisible();
-  await expect(page.getByLabel("Name")).toHaveCount(0);
+  for (const path of ["/geography/routes/new", `/geography/territories/${place.id}/edit`]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { name: "Your role cannot open this page" })).toBeVisible();
+    await expect(page.getByLabel("Name")).toHaveCount(0);
+  }
 });
 
 test("a role without the permission is told so and nothing is asked for", async ({
@@ -246,7 +276,13 @@ test("on a phone the panels stack and a rep can be changed without sideways scro
   const name = unique("Kangemi");
   await route(api, place.id, name, old.id);
   await page.setViewportSize({ width: 390, height: 844 });
-  await signIn(`/geography?region=${area.id}&territory=${place.id}`);
+  // With nothing chosen, a route's territory and region are lines under its name, so two routes of
+  // the same name in different places can be told apart.
+  await signIn(`/geography?q=${encodeURIComponent(name)}`);
+  const lone = page.getByRole("row", { name: new RegExp(name) });
+  await expect(lone).toContainText(place.name);
+  await expect(lone).toContainText(area.name);
+  await page.goto(`/geography?region=${area.id}&territory=${place.id}`);
 
   const headings = page.getByRole("heading", { level: 2 });
   await expect(headings).toHaveText(["Regions", `Territories in ${area.name}`, `Routes in ${place.name}`]);
@@ -257,7 +293,7 @@ test("on a phone the panels stack and a rep can be changed without sideways scro
   await expect(page.getByRole("columnheader", { name: "Region", exact: true })).toHaveCount(1); // the regions table's own
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
-  await page.getByRole("link", { name: `Edit ${name}` }).click();
+  await page.getByRole("link", { name: `Edit ${name}`, exact: true }).click();
   await page.getByLabel(/^Rep/).click();
   await page.getByPlaceholder("Type a name").fill(next.name);
   await page.getByRole("option", { name: new RegExp(next.name) }).click();
@@ -311,4 +347,16 @@ test("the geography pages pass the accessibility checks and fit a phone", async 
       `${path} is wider than a phone`,
     ).toBeLessThanOrEqual(390);
   }
+});
+
+test("an address with a malformed id shows the not-found page, not an error", async ({ page, signIn }) => {
+  await signIn("/geography/regions/abc/edit");
+  await expect(page.getByRole("heading", { name: "Region not found" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  await page.goto("/geography/territories/abc/edit");
+  await expect(page.getByRole("heading", { name: "Territory not found" })).toBeVisible();
+
+  await page.goto("/geography/routes/abc/edit");
+  await expect(page.getByRole("heading", { name: "Route not found" })).toBeVisible();
 });
