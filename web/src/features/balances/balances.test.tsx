@@ -48,13 +48,17 @@ const ahead: CustomerBalanceRead = {
 // What the API says the overdue limit is: not the 30 a page might be tempted to write.
 const AFTER = 45;
 
-const balancePage = (items: CustomerBalanceRead[], total = items.length): BalancePage => ({
+const balancePage = (
+  items: CustomerBalanceRead[],
+  total = items.length,
+  totals: BalancePage["totals"] = { balance: "987654.32", overdue: "1234.50", customers: total },
+): BalancePage => ({
   items,
   total,
   limit: 25,
   offset: 0,
   // Totals the page must show as sent, though they are not the sum of the rows.
-  totals: { balance: "987654.32", overdue: "1234.50", customers: total },
+  totals,
   overdue_after_days: AFTER,
 });
 
@@ -72,12 +76,15 @@ const invoice: OpenInvoiceRead = {
   overdue: true,
 };
 
-const invoicePage = (items: OpenInvoiceRead[]): InvoicePage => ({
+const invoicePage = (
+  items: OpenInvoiceRead[],
+  totals: InvoicePage["totals"] = { invoices: items.length, outstanding: "777.77" },
+): InvoicePage => ({
   items,
   total: items.length,
   limit: 25,
   offset: 0,
-  totals: { invoices: items.length, outstanding: "777.77" },
+  totals,
   overdue_after_days: AFTER,
 });
 
@@ -147,6 +154,26 @@ describe("customer balances", () => {
       limit: "25",
       offset: "25",
     });
+  });
+
+  it("sends no value the address should not hold, and counts none of them as a filter", async () => {
+    const api = mockApi({ ...routes, "GET /api/v1/balances": () => balancePage([owing]) });
+    open("/balances?route=abc&all=yes&overdue=2", [...VIEW, "geography.view"]);
+    await screen.findByRole("link", { name: "Imani Wholesalers Kangemi" });
+    expect(params(api.to("GET /api/v1/balances")[0])).toEqual({ limit: "25", offset: "0" });
+    expect(screen.getByLabelText("Route")).toHaveValue("");
+    expect(screen.getByLabelText("Overdue only")).not.toBeChecked();
+    expect(screen.getByLabelText("Include customers who owe nothing")).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Filters" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
+  });
+
+  it("shows no sums when the API sent none, because there is no customer to add up", async () => {
+    mockApi({ "GET /api/v1/balances": () => balancePage([], 0, null) });
+    open("/balances", VIEW);
+    await screen.findByText("Nobody owes anything");
+    expect(screen.queryByText("Customers")).not.toBeInTheDocument();
+    expect(screen.queryByRole("definition")).not.toBeInTheDocument();
   });
 
   it("agrees with the front page's overdue count: overdue only, and everyone is considered", async () => {
@@ -307,6 +334,39 @@ describe("unpaid invoices", () => {
     await waitFor(() =>
       expect(screen.getByLabelText("Customer")).toHaveTextContent("Imani Wholesalers Kangemi"),
     );
+  });
+
+  it("says what to choose on the customer filter", async () => {
+    mockApi({ ...find, "GET /api/v1/balances/invoices": () => invoicePage([invoice]) });
+    open("/balances/invoices", [...VIEW, "customers.view"]);
+    expect(await screen.findByLabelText("Customer")).toHaveTextContent("Choose a customer");
+  });
+
+  it("sends no value the address should not hold, and counts none of them as a filter", async () => {
+    const api = mockApi({
+      ...find,
+      ...{ "GET /api/v1/geography/routes": () => ({ items: [], total: 0 }) },
+      "GET /api/v1/balances/invoices": () => invoicePage([invoice]),
+    });
+    open("/balances/invoices?customer=zzz&route=abc&overdue=2", [
+      ...VIEW,
+      "customers.view",
+      "geography.view",
+    ]);
+    await screen.findByText("SO-000006");
+    expect(params(api.to("GET /api/v1/balances/invoices")[0])).toEqual({ limit: "25", offset: "0" });
+    expect(api.to(`GET /api/v1/customers/${KANGEMI}`)).toHaveLength(0);
+    expect(screen.getByLabelText("Customer")).toHaveTextContent("Choose a customer");
+    expect(screen.getByRole("button", { name: "Filters" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
+  });
+
+  it("shows no sums when the API sent none, because there is no invoice to add up", async () => {
+    mockApi({ "GET /api/v1/balances/invoices": () => invoicePage([], null) });
+    open("/balances/invoices", VIEW);
+    await screen.findByText("No unpaid invoices");
+    expect(screen.queryByText("Invoices")).not.toBeInTheDocument();
+    expect(screen.queryByRole("definition")).not.toBeInTheDocument();
   });
 
   it("asks for one customer, the search, the route and overdue only, as the address says", async () => {
@@ -504,6 +564,13 @@ describe("a customer's statement", () => {
     open(`/balances/customers/${KANGEMI}`, VIEW);
     expect(await screen.findByText("Your role does not allow this (balances.view).")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  it("says what the API said when the statement cannot be had, and offers another try", async () => {
+    mockApi({ [`GET ${url}`]: () => refusal(500, "server_error", "The server could not answer.") });
+    open(`/balances/customers/${KANGEMI}`, VIEW);
+    expect(await screen.findByText("The server could not answer.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
   it("is not shown, and asks the API for nothing, to a role without balances.view", async () => {

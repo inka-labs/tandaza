@@ -7,7 +7,7 @@ import { useListOpenInvoices } from "@/api/generated/endpoints/balances/balances
 import { listCustomers, useReadCustomer } from "@/api/generated/endpoints/customers/customers";
 import { useListRoutes } from "@/api/generated/endpoints/geography/geography";
 import type { OpenInvoiceRead } from "@/api/generated/model";
-import { isId, useCan, useCompany, useListParams } from "@/lib";
+import { isId, oneOf, useCan, useCompany, useListParams } from "@/lib";
 import {
   Button,
   Checkbox,
@@ -34,18 +34,21 @@ import {
 
 const FILTERS = { q: "", route: "", customer: "", overdue: "" };
 
+// What each filter must look like to be taken from the address; one that does not fit is not set.
+const SHAPES = { route: isId, customer: isId, overdue: oneOf(["1"]) };
+
 export function InvoicesPage() {
   const can = useCan();
   const { currencyLabel } = useCompany();
-  const [filters, setFilter, paging] = useListParams(FILTERS);
+  const [filters, setFilter, paging] = useListParams(FILTERS, { shapes: SHAPES });
   const allowed = can("balances.view");
-  const customerId = isId(filters.customer) ? filters.customer : undefined;
+  const customerId = filters.customer || undefined;
   const mayFindCustomers = can("customers.view");
 
   const invoices = useListOpenInvoices(
     {
       q: filters.q || undefined,
-      route_id: isId(filters.route) ? filters.route : undefined,
+      route_id: filters.route || undefined,
       customer_id: customerId,
       overdue_only: filters.overdue === "1" ? true : undefined,
       limit: paging.limit,

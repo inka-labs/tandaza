@@ -55,7 +55,6 @@ export function StatementPage() {
   }
 
   const customer = statement.data?.customer;
-  const forbidden = statement.error instanceof ApiError && statement.error.status === 403;
 
   const columns: Column<StatementLineRead>[] = [
     {
@@ -140,7 +139,7 @@ export function StatementPage() {
           rowKey={(line) => line.id}
           loading={statement.isFetching && (statement.isPending || statement.isPlaceholderData)}
           error={statement.error}
-          onRetry={forbidden ? undefined : () => void statement.refetch()}
+          onRetry={() => void statement.refetch()}
           // A list that mixes desks is tinted: invoices are the sales desk's (white), payments the accounts'.
           tint={(line) => (line.entry_type === "invoice" ? undefined : "accounts")}
           empty={

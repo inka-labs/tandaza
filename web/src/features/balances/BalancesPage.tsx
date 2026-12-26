@@ -4,7 +4,7 @@ import { keepPreviousData } from "@tanstack/react-query";
 import { useListBalances } from "@/api/generated/endpoints/balances/balances";
 import { useListRoutes } from "@/api/generated/endpoints/geography/geography";
 import type { CustomerBalanceRead } from "@/api/generated/model";
-import { isId, standingName, useCan, useCompany, useListParams } from "@/lib";
+import { isId, oneOf, standingName, useCan, useCompany, useListParams } from "@/lib";
 import {
   Button,
   Checkbox,
@@ -28,10 +28,13 @@ import {
 // `all` and `overdue` are "1" when ticked. The front page links to /balances?overdue=1.
 const FILTERS = { q: "", route: "", all: "", overdue: "" };
 
+// What each filter must look like to be taken from the address; one that does not fit is not set.
+const SHAPES = { route: isId, all: oneOf(["1"]), overdue: oneOf(["1"]) };
+
 export function BalancesPage() {
   const can = useCan();
   const { currencyLabel } = useCompany();
-  const [filters, setFilter, paging] = useListParams(FILTERS);
+  const [filters, setFilter, paging] = useListParams(FILTERS, { shapes: SHAPES });
   const allowed = can("balances.view");
 
   const showAll = filters.all === "1";
@@ -40,7 +43,7 @@ export function BalancesPage() {
   const balances = useListBalances(
     {
       q: filters.q || undefined,
-      route_id: isId(filters.route) ? filters.route : undefined,
+      route_id: filters.route || undefined,
       // The API leaves out customers who owe nothing unless asked. A list of overdue customers must
       // agree with the front page's count, so it asks for everyone and lets overdue_only narrow it.
       owing_only: showAll || overdueOnly ? false : undefined,
