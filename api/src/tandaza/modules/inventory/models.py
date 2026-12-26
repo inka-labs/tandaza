@@ -76,6 +76,10 @@ class StockEntry(IdMixin, TenantMixin, Base):
     # ("manual", <an id of its own>) for a count, delivery or correction entered by hand.
     reference_type: Mapped[str] = mapped_column(String(30))
     reference_id: Mapped[UUID]
+    # The stock document's own number (GR-000012 for a delivery, TR-000034 for a transfer), the same on
+    # every entry of the document. Null for an entry that came from an order: its document is the
+    # order, and the order has the number.
+    document_number: Mapped[str | None] = mapped_column(String(20), index=True)
     note: Mapped[str | None] = mapped_column(String(500))
     occurred_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
     created_by_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))

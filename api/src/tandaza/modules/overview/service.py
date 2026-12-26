@@ -437,6 +437,7 @@ def day_book(session: Session, user: User, day: date, limit: int, offset: int) -
                 func.sum(case((~is_out, StockEntry.quantity), else_=0)),
                 func.max(cast(User.id, String)),
                 func.max(User.full_name),
+                func.max(StockEntry.document_number),
             )
             .join(Warehouse, Warehouse.id == StockEntry.warehouse_id)
             .join(User, User.id == StockEntry.created_by_id)
@@ -466,6 +467,7 @@ def day_book(session: Session, user: User, day: date, limit: int, offset: int) -
             moved,
             user_id,
             user_name,
+            number,
         ) in documents:
             is_transfer = reference_type == "transfer"
             entries.append(
@@ -473,7 +475,7 @@ def day_book(session: Session, user: User, day: date, limit: int, offset: int) -
                     kind=s.BookKind.TRANSFER if is_transfer else s.BookKind(entry_type),
                     id=reference_id,
                     occurred_at=when,
-                    number=None,
+                    number=number,
                     title=f"{from_name} to {to_name}" if is_transfer else to_name,
                     customer=None,
                     amount=None,

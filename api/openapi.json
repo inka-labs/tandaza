@@ -260,7 +260,7 @@
                 "type": "null"
               }
             ],
-            "description": "SO-... or RC-...; stock movements have none",
+            "description": "SO- for an order, RC- for a payment, and for stock GR- (a delivery), TR- (a transfer), AJ- (a correction) or OS- (an opening count)",
             "title": "Number"
           },
           "occurred_at": {
@@ -4840,6 +4840,18 @@
             "title": "Created By Id",
             "type": "string"
           },
+          "document_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stock document's own number: GR- for a delivery, TR- for a transfer, AJ- for a correction, OS- for an opening count. The same on every entry of the document. Null for an entry that came from a sale, whose document is the order.",
+            "title": "Document Number"
+          },
           "entry_type": {
             "$ref": "#/components/schemas/StockEntryType"
           },
@@ -4920,6 +4932,7 @@
           "reference_type",
           "reference_id",
           "reference_number",
+          "document_number",
           "note",
           "occurred_at",
           "created_by_id",
@@ -5367,10 +5380,16 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "number": {
+            "description": "The transfer's number, e.g. TR-000034",
+            "title": "Number",
+            "type": "string"
           }
         },
         "required": [
           "id",
+          "number",
           "entries"
         ],
         "title": "TransferRead",

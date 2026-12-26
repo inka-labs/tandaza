@@ -15,6 +15,8 @@ export interface StockEntryRead {
   base_unit: string;
   created_by: UserRef;
   created_by_id: string;
+  /** The stock document's own number: GR- for a delivery, TR- for a transfer, AJ- for a correction, OS- for an opening count. The same on every entry of the document. Null for an entry that came from a sale, whose document is the order. */
+  document_number: string | null;
   entry_type: StockEntryType;
   id: string;
   note: string | null;

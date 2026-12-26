@@ -72,7 +72,7 @@ def test_orders_from_before_the_migration_get_their_people(world: World, owner_e
 
     config = alembic_config()
     try:
-        command.downgrade(config, "-1")
+        command.downgrade(config, "0002")  # to before 0003, whatever has come since
         with owner_engine.connect() as connection:
             columns = connection.scalars(
                 text("SELECT column_name FROM information_schema.columns WHERE table_name = 'orders'")

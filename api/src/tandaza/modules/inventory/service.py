@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from tandaza.core.errors import NotFoundError, UnprocessableError
 from tandaza.modules.catalog.models import Product
 from tandaza.modules.inventory.models import StockEntry, StockEntryType, Warehouse
+from tandaza.modules.org.service import next_number
 
 ZERO = Decimal("0")
 
@@ -96,6 +97,16 @@ def ensure_available(
             )
 
 
+# Every stock document is a numbered page in the company's book, as an order and a payment are. The
+# counter and the letters depend on what kind of document it is.
+_NUMBERED: dict[StockEntryType, tuple[str, str]] = {
+    StockEntryType.RECEIPT: ("stock_receipt", "GR"),  # goods received
+    StockEntryType.ADJUSTMENT: ("stock_adjustment", "AJ"),
+    StockEntryType.OPENING: ("stock_opening", "OS"),  # opening stock
+}
+_TRANSFER_NUMBER = ("stock_transfer", "TR")
+
+
 def post_entries(
     session: Session,
     *,
@@ -107,11 +118,18 @@ def post_entries(
     reference_id: UUID,
     note: str | None = None,
     occurred_at: datetime | None = None,
+    document_number: str | None = None,
 ) -> list[StockEntry]:
     """Write one entry per product. `quantities` maps product id to a signed quantity in base units.
 
     Does not check availability: callers that remove stock call `ensure_available` first.
+
+    A document entered by hand (a delivery, a count, a correction) takes the next number of its kind
+    here, one number for all its entries. A transfer passes the number its two halves share. Entries
+    that come from an order have none: the order is their document.
     """
+    if document_number is None and reference_type == "manual":
+        document_number = next_number(session, *_NUMBERED[entry_type])
     entries = []
     for product_id, quantity in quantities.items():
         entry = StockEntry(
@@ -121,6 +139,7 @@ def post_entries(
             entry_type=entry_type,
             reference_type=reference_type,
             reference_id=reference_id,
+            document_number=document_number,
             note=note,
             created_by_id=user_id,
         )
@@ -148,6 +167,7 @@ def transfer(
     `quantities` maps product id to a positive quantity in base units.
     """
     ensure_available(session, from_warehouse_id, quantities, as_of=occurred_at)
+    number = next_number(session, *_TRANSFER_NUMBER)  # one number for the transfer's two halves
     out = post_entries(
         session,
         warehouse_id=from_warehouse_id,
@@ -158,6 +178,7 @@ def transfer(
         reference_id=transfer_id,
         note=note,
         occurred_at=occurred_at,
+        document_number=number,
     )
     into = post_entries(
         session,
@@ -169,5 +190,6 @@ def transfer(
         reference_id=transfer_id,
         note=note,
         occurred_at=occurred_at,
+        document_number=number,
     )
     return [*out, *into]

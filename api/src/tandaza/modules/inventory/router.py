@@ -262,6 +262,13 @@ def receive_stock(
     return _entry_reads(session, entries)
 
 
+def _transfer_read(session: Session, transfer_id: UUID, entries: Sequence[StockEntry]) -> s.TransferRead:
+    # Every entry of a transfer carries its number; one from before numbers existed has an empty one.
+    return s.TransferRead(
+        id=transfer_id, number=entries[0].document_number or "", entries=_entry_reads(session, entries)
+    )
+
+
 @router.post(
     "/transfers",
     response_model=s.TransferRead,
@@ -280,7 +287,7 @@ def create_transfer(
         lock_on(session, f"stock:{payload.id}")
         if existing := _existing_entries(session, "transfer", payload.id):
             response.status_code = 200
-            return s.TransferRead(id=payload.id, entries=_entry_reads(session, existing))
+            return _transfer_read(session, payload.id, existing)
 
     for field in ("from_warehouse_id", "to_warehouse_id"):
         if session.get(Warehouse, getattr(payload, field)) is None:
@@ -308,7 +315,7 @@ def create_transfer(
         transfer_id=transfer_id,
         note=payload.note,
     )
-    return s.TransferRead(id=transfer_id, entries=_entry_reads(session, entries))
+    return _transfer_read(session, transfer_id, entries)
 
 
 @router.get(

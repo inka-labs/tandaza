@@ -22,7 +22,7 @@ export interface BookEntry {
   id: string;
   kind: BookKind;
   method: PaymentMethod | null;
-  /** SO-... or RC-...; stock movements have none */
+  /** SO- for an order, RC- for a payment, and for stock GR- (a delivery), TR- (a transfer), AJ- (a correction) or OS- (an opening count) */
   number: string | null;
   occurred_at: string;
   /** Stock movements: units moved, in base units */

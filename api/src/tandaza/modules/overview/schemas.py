@@ -118,7 +118,10 @@ class BookEntry(ReadSchema):
     kind: BookKind
     id: UUID = Field(description="The order's or payment's id; for stock, the id its entries share")
     occurred_at: datetime
-    number: str | None = Field(description="SO-... or RC-...; stock movements have none")
+    number: str | None = Field(
+        description="SO- for an order, RC- for a payment, and for stock GR- (a delivery), TR- (a transfer), "
+        "AJ- (a correction) or OS- (an opening count)"
+    )
     title: str = Field(description="The customer, or the warehouse or warehouses involved")
     customer: CustomerRef | None
     amount: MoneyOut | None = Field(description="Orders and payments")

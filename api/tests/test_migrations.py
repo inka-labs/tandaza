@@ -27,16 +27,22 @@ def test_migrations_build_exactly_what_the_models_describe(owner_engine: Engine)
 
 def test_the_latest_migration_can_be_undone_and_redone(owner_engine: Engine) -> None:
     config = alembic_config()
+
+    def columns_of(table: str) -> list[str]:
+        with owner_engine.connect() as connection:
+            return list(
+                connection.scalars(
+                    text("SELECT column_name FROM information_schema.columns WHERE table_name = :table"),
+                    {"table": table},
+                )
+            )
+
     try:
         command.downgrade(config, "-1")
-        with owner_engine.connect() as connection:
-            columns = connection.scalars(
-                text("SELECT column_name FROM information_schema.columns WHERE table_name = 'orders'")
-            ).all()
-            assert "created_by_id" not in columns and "cancelled_at" not in columns
-            assert "rep_id" in columns
-            # Migration 0002's tables are still there: only 0003 was undone.
-            assert connection.scalar(text("SELECT to_regclass('auth_sessions')")) is not None
+        assert "document_number" not in columns_of("stock_entries")
+        # Migration 0003's columns are still there: only 0004 was undone.
+        assert "created_by_id" in columns_of("orders")
     finally:
         command.upgrade(config, "head")
+    assert "document_number" in columns_of("stock_entries")
     assert _differences(owner_engine) == []

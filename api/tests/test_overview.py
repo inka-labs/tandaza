@@ -140,8 +140,8 @@ def test_the_day_book_lists_what_the_role_may_see(world: World) -> None:
     assert [(e["kind"], e["number"], e["status"]) for e in book["items"]] == [
         ("payment", "RC-000001", "pending"),
         ("order", "SO-000001", "confirmed"),
-        ("transfer", None, "recorded"),
-        ("receipt", None, "recorded"),
+        ("transfer", "TR-000001", "recorded"),
+        ("receipt", "GR-000001", "recorded"),
     ]
     payment, sale, transfer, receipt = book["items"]
     assert (payment["title"], payment["amount"], payment["method"]) == ("Baraka Mini Mart", "50.00", "cash")

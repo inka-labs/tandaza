@@ -53,8 +53,10 @@ Ports: API 8810, web 8811, Postgres 5440. The browser tests use their own API on
   left of a payment, whether stock is low), the API returns it. A total must cover the same rows the
   list does, limited the same way for someone who sees only their own records.
 - **Unknown query parameters are refused**, so every parameter must be declared on its route.
-- **A migration that adds to a table with rows is rehearsed on a copy of the demo database first**, and
-  the figures (counts and sums of orders, payments, stock and balances) compared before and after.
+- **A migration is rehearsed on a copy of the demo database before it is applied**:
+  `scripts/rehearse-migration.sh` copies the database, applies the migration to the copy, compares the
+  figures (counts and sums of orders, payments, stock and balances) before and after, and undoes and
+  redoes it. The copy must be owned by the same role as the real database, which the script sees to.
 
 ## The web app
 

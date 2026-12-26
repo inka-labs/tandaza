@@ -66,6 +66,11 @@ class StockEntryRead(ReadSchema):
     reference_number: str | None = Field(
         description="The order's number, e.g. SO-000127, when the entry came from a sale; otherwise null"
     )
+    document_number: str | None = Field(
+        description="The stock document's own number: GR- for a delivery, TR- for a transfer, AJ- for a "
+        "correction, OS- for an opening count. The same on every entry of the document. Null for an "
+        "entry that came from a sale, whose document is the order."
+    )
     note: str | None
     occurred_at: datetime
     created_by_id: UUID
@@ -149,6 +154,7 @@ class TransferCreate(Schema):
 
 class TransferRead(ReadSchema):
     id: UUID
+    number: str = Field(description="The transfer's number, e.g. TR-000034")
     entries: list[StockEntryRead]
 
 

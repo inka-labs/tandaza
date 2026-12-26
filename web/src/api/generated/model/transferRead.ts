@@ -10,4 +10,6 @@ import type { StockEntryRead } from './stockEntryRead';
 export interface TransferRead {
   entries: StockEntryRead[];
   id: string;
+  /** The transfer's number, e.g. TR-000034 */
+  number: string;
 }

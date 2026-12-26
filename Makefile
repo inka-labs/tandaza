@@ -1,4 +1,4 @@
-.PHONY: setup db db-stop migrate api web seed seed-today check api-check web-check lint types test audit e2e openapi
+.PHONY: setup db db-stop migrate rehearse api web seed seed-today check api-check web-check lint types test audit e2e openapi
 
 API := cd api &&
 WEB := cd web &&
@@ -17,6 +17,9 @@ db-stop:
 
 migrate:          ## Apply database migrations (as the owner role)
 	$(API) uv run alembic upgrade head
+
+rehearse:         ## Try the pending migrations on a copy of the demo database and compare its figures
+	./scripts/rehearse-migration.sh
 
 api:              ## Run the API on http://127.0.0.1:8810 (docs at /docs)
 	$(API) uv run uvicorn tandaza.main:app --reload --host 127.0.0.1 --port 8810
