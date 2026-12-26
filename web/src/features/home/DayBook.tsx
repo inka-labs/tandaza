@@ -5,6 +5,7 @@
 import type { BookEntry, PageBookEntry } from "@/api/generated/model";
 import { type Paging, shortName, useCan, useCompany } from "@/lib";
 import {
+  Button,
   type Column,
   DataTable,
   Empty,
@@ -89,9 +90,20 @@ interface DayBookProps {
   isToday: boolean;
   /** False for a role that sees only stock: the figures column then holds quantities, not money. */
   showsMoney: boolean;
+  /** Open the day before. Offered when today's book is still empty, which it is every morning. */
+  onDayBefore: () => void;
 }
 
-export function DayBook({ book, loading, error, onRetry, paging, isToday, showsMoney }: DayBookProps) {
+export function DayBook({
+  book,
+  loading,
+  error,
+  onRetry,
+  paging,
+  isToday,
+  showsMoney,
+  onDayBefore,
+}: DayBookProps) {
   const { currencyLabel } = useCompany();
   const can = useCan();
 
@@ -163,7 +175,14 @@ export function DayBook({ book, loading, error, onRetry, paging, isToday, showsM
         tint={deskOf}
         empty={
           isToday ? (
-            <Empty title="Nothing in the book yet">
+            <Empty
+              title="Nothing in the book yet"
+              action={
+                <Button size="sm" onClick={onDayBefore}>
+                  Open yesterday's book
+                </Button>
+              }
+            >
               Sales, payments and stock movements appear here as they happen.
             </Empty>
           ) : (

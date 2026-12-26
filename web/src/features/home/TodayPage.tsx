@@ -91,6 +91,7 @@ export function TodayPage() {
             paging={paging}
             isToday={isToday}
             showsMoney={showsMoney}
+            onDayBefore={() => go(shiftDay(day, -1))}
           />
           {/* A day with no sales and no money in has nothing to add up. (Counts are compared; money never is.) */}
           {overview.data?.day && (overview.data.day.orders > 0 || overview.data.day.payments > 0) ? (

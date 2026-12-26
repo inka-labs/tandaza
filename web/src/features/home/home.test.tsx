@@ -296,6 +296,9 @@ describe("the day's book", () => {
     api({ "GET /api/v1/overview/book": () => ({ items: [], total: 0, limit: 10, offset: 0 }) });
     const first = renderPage(<Home />, { permissions: SUPERVISOR });
     expect(await screen.findByText("Nothing in the book yet")).toBeInTheDocument();
+    // Every morning the book is empty until the vans go out, so yesterday's is one press away.
+    await userEvent.click(screen.getByRole("button", { name: "Open yesterday's book" }));
+    expect(first.router.state.location.search).toMatch(/^\?day=\d{4}-\d{2}-\d{2}$/);
     first.unmount();
 
     api({ "GET /api/v1/overview/book": () => refusal(403, "forbidden", "Your role does not allow this.") });
