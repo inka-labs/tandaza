@@ -89,7 +89,7 @@ in. It lends the screen four things and no more: its type, its palette, its dens
 - **Nothing is cut short with an ellipsis**, anywhere: not in a table, a picker, a menu or the bar. A name
   that does not fit runs onto a second line, and what holds it grows. Outlet names end in what tells them
   apart (Faraja Supermarket Umoja, Faraja Supermarket Kangemi). So no `truncate`, no `line-clamp`, no
-  `max-w-*` on a name, and no `title` repeating text that is all there to read.
+  width on a name that it cannot wrap within, and no `title` repeating text that is all there to read.
 - **One look for a link**: `<TextLink>` for a name or a word that leads somewhere, `<SerialLink>` for a
   document number, `<LinkButton>` for an action that changes the page. Never a `<Link>` with classes of
   its own.
@@ -106,14 +106,21 @@ in. It lends the screen four things and no more: its type, its palette, its dens
    nothing to add up) or in its refusal. If the field is missing, add it to the API. Where the line is:
    - **The decision is always the API's.** Whether a role can be removed is `cannot_remove === null`,
      never a look at how many people hold it. Whether sums are shown is whether `totals` came.
-   - **A reason that could be one of several is the API's sentence.** `locked` and `cannot_remove` on a
-     role, `locked` on a user and on a permission: show the sentence, in a `<Notice>` or as a hint.
-   - **The words for a field that means one thing can be the page's.** "Sold, so its size is fixed" for
-     `sold`; "Paid in full" for `settled`. So can a hint that says what a field is for ("Switch off to
-     stop it being sold") and a dialog's sentence about what its action will do. None of them gives a
-     number or a condition the API enforces.
+     These fields are about the record. Whether the person's own role allows the action at all is
+     `can("roles.manage")`, which the page checks as well (rule 7): null means "nothing about this
+     record stops you", not "you may".
+   - **Where the API can refuse the same action for more than one reason, the reason is the API's
+     sentence.** A role may be fixed, or the person's own, or above their own: `locked` says which.
+     So do `cannot_remove` on a role and `locked` on a user and on a permission. Show the sentence, in
+     a `<Notice>` or as a hint; never write one in the page.
+   - **Where a field means one thing, the page may put that meaning in words.** "Sold, so its size is
+     fixed" for `sold`; "Paid in full" for `settled`. So may a hint that says what a field is for
+     ("Switch off to stop it being sold") and a dialog's sentence about what its action will do. What
+     none of them may hold is a number or a test the page would have to keep in step with the API:
+     "over 30 days", "only while no order has sold the pack".
    - **A page may follow data the API gives to show what a choice carries with it.** Ticking a
-     permission ticks what its `requires` names. The API still completes the set itself on saving.
+     permission ticks what its `requires` names: that is the API's list, shown. It is not the rule:
+     the API completes the set itself when the role is saved, whatever the page showed.
 2. **Money and quantities are text from the API to the screen and back.** Never `Number()`, never
    arithmetic, never a comparison, never a look at the sign or a `"-" +` in front. `<Money value="5568.00" />`
    writes `5,568.00` from the text. Whether a balance is owed or paid ahead is the API's `standing`
@@ -131,15 +138,18 @@ in. It lends the screen four things and no more: its type, its palette, its dens
    A list says the shape of each filter once, to `useListParams`: `isId` for a record's id, `isDay` for
    a From or To, `oneOf([...])` for a status or any other fixed set of words. A value that does not fit
    is then not set, everywhere: not sent, not shown in its field, not counted as a filter. The search
-   text `q` is held to the length the API takes without being asked.
+   text `q` is held to the length the API takes without being asked. A shape must take every value
+   the page itself sets, the empty one included when empty is a choice (`setFilter` throws
+   otherwise); each filter is checked on its own, so a From later than the To is still the API's to
+   refuse; and the defaults and shapes are read once, when the list opens.
 6. **Every state has something to say**: loading (the shape of what is coming, not a spinner), nothing
    yet (what belongs here and how the first one arrives), nothing that matches, failed (what the API
    said, and a way to try again), and not allowed.
 7. **Never show an action that will be refused.** Check `can("orders.create")` and leave the button out.
    A page the role may not open shows `<NoAccessPage />` and asks the API for nothing. The blocks keep
    to it too: `<Problem>` leaves "Try again" out after a refusal (a 4xx), which would only be refused
-   again, so always give it `onRetry`; a `<Dialog>` told its decision is no longer `possible` offers
-   only Close.
+   again, so always give it `onRetry` and never draw a "Try again" of your own; a `<Dialog>` told its
+   decision is no longer `possible` offers only Close.
 8. **Plain words.** A button names its action ("Record payment", not "Submit"). Sentence case. No
    "successfully", no exclamation marks. Say customer, van, packet, carton, shilling.
 9. **It works from the keyboard and at 390px wide.** Real headings in order, a label on every control,
@@ -268,12 +278,20 @@ marked "optional" for you.
   its `<Form>`, and stays open; it closes when the action succeeds. Give it `possible`: the same test
   that shows the button that opens it (`order.status === "draft"`), read from the record as it is now.
   A refusal reads the record again, so when someone else got there first the test turns false under
-  the open dialog, its buttons give way to Close, and the refusal stays to be read beside the record
-  as it now is. When a dialog closes, the keyboard goes back to the button that opened it, or to the
-  page's heading when that button is gone. The dialog sees to both.
-- Every edit form takes its record with `values` and `resetOptions: { keepDirtyValues: true }`, never
+  the open dialog: its buttons give way to Close, its `description` (what the action would have done)
+  goes, and the refusal stays to be read beside the record as it now is. Draw the dialog wherever
+  the page is drawn: a page that turns read-only when its record does must not take the dialog, and
+  the refusal in it, away with the form.
+- **The keyboard is never left on nothing.** When a dialog closes it goes back to the button that
+  opened it. If that button has gone, or goes a moment later when the record is read again (a
+  confirmed order has no Confirm button), the page's heading takes it. `<Dialog>` and `<Page>` see to
+  this between them, for any control that leaves the page while it has the keyboard; a page does
+  nothing for it.
+- A record's edit form takes it with `values` and `resetOptions: { keepDirtyValues: true }`, never
   `defaultValues` from the record: when the record is read again (after a refusal, for one) the fields
-  follow it except where the person has typed.
+  follow it except where the person has typed. (Two forms have no record that is read again and
+  start from what they were opened with: a pack changed in place on the product's page, and the
+  person's own details, which come from the sign-in.)
 - A control in a table cell, named by its column heading, is `<Field label="Quantity" labelHidden name=...>`.
 - A document made here that the phone app can also make (an order, a payment, a stock movement) takes a
   client-made `id`. Make one `crypto.randomUUID()` when the form opens and send it with every try, so a
@@ -295,7 +313,7 @@ marked "optional" for you.
 | `Stamp`, `orderStamp`, `paymentStamp` | A document's state, and stock running low. `landing` plays the press-in once, when the person has just made the decision. |
 | `InUse` | Whether a record is active or switched off. |
 | `Facts`, `Fact` | A record's details as labels and values. An empty one says "Not set". |
-| `Empty`, `Problem`, `Skeleton` | Nothing here, something failed (with "Try again" unless the API refused), something is coming. |
+| `Empty`, `Problem`, `Skeleton` | Nothing here, something failed (with "Try again" unless the API refused; `small` and `what` for a select inside a form whose choices did not load), something is coming. |
 | `Notice` | Something true about the page to know before acting, which is not a failure: no price list is the default. |
 | `NoAccessPage`, `NotFoundPage` | A page the role may not open; an address with nothing behind it (also for a 404 from the API). |
 | `Dialog`, `Menu`, `notify.done`, `notify.problem` | A decision that needs a reason (`possible` withdraws its action), a few actions behind a button, a short message after an action. |
@@ -359,11 +377,21 @@ expect(api.to("GET /api/v1/customers")[0]?.url.searchParams.get("q")).toBe("shop
 
 `refusal(409, "already_exists", "Another customer already has this code.", [{ field: "code", message }])`
 is an API error for a handler to return. A request the test did not expect fails it by name. To test
-"Try again", fail with a 500: after a refusal the button is not there.
+"Try again", fail with a 500: after a refusal the button is not there. `renderPage` also takes
+`state` (what a link carries besides its address: `{ from: "/payments?status=pending" }`) and
+`currency` (a company that does not keep its books in shillings). What sits behind an open dialog
+is hidden from a screen reader, so ask for it with `{ hidden: true }`.
 
 `src/test/rules.test.ts` reads the source of every area for the rules a type-checker cannot see: a
-`refetch()` anywhere but behind "Try again", a hand-built link or alert, a name cut short, a sign read
-or written, arithmetic on what the API sent. A page that breaks one fails there, by file and line.
+`refetch()` outside a block's `onRetry`, a "Try again" or a page reload of the page's own, a
+hand-built link or alert, a name cut short, a sign read or written, arithmetic on what the API sent.
+A page that breaks one fails there, by file and line. It is a net and not a proof: it knows the ways
+these rules have been broken, and a review still reads the page.
+
+**Show that a test can fail.** A fix is not covered until its test has been seen to fail with the fix
+undone, in a unit test or (for what only a browser can see: a width, where the keyboard is, a menu's
+edge) in a browser test. The browser tests run against the dev server, which serves the tree as it
+is, so undoing a line and running one test is quick.
 `renderPage` returns the router (to see where the page went) and the session (to see that the page
 signed out or reloaded it).
 

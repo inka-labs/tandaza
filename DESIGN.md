@@ -301,7 +301,7 @@ A printed book's palette: one carbon blue, a paper white, one red for the printe
 - **Body** (400, 0.9375rem, line-height 1.45rem): everything else. 600 for links, buttons and field labels (700 for a link that names what is in view); 500 for a value beside its label. Prose is held to 60 to 68ch.
 - **Label** (700, 0.875rem, line-height 1.3rem): column headings, in sentence case.
 - **Note** (400, 0.875rem, second ink): hints, the line under a figure, the quiet line beside a page's name. The smallest running text is 0.75rem, used for the person's role on the bar.
-- **Figure** (mono, 400, tabular, -0.01em): money, quantities, dates and clock times, right-aligned in tables. The foot of the day's page sets its three figures at 1.75rem and 600 (1.25rem on a narrow screen). The total that closes a document is 1.0625rem at 700; a total over a list is 1.0625rem at 600.
+- **Figure** (mono, 400, tabular, -0.01em): money, quantities, dates and clock times, right-aligned in tables. The foot of the day's page sets its three figures at 1.75rem and 600 (1.25rem on a narrow screen), and a payment's own page sets its amount the same way. The total that closes a document is 1.0625rem at 700; a total over a list is 1.0625rem at 600.
 - **Stamp** (700, 0.75rem, +0.1em, capitals) and **Large Stamp** (800, 2rem, +0.14em, capitals; its date-and-name line is mono, 800, 0.875rem, +0.12em).
 
 ### Named Rules

@@ -86,8 +86,9 @@ price, a tax, a total or a balance, and never decides what is allowed: the API r
 same rows a list shows (and none when there is nothing to add up), says whether an order is paid in
 full and whether a balance is owed or paid ahead, says which roles and permissions a person may give
 and why a role or a user cannot be changed or removed, and says in one sentence why it refused. Each
-of those reasons comes from the same function that does the refusing, so what a screen says before
-anyone tries is what the API would answer. Every error has one shape, `{code, detail, fields}`, so a
+of those reasons comes from the same function that does the refusing, so what a screen says about a
+record before anyone tries is what the API would answer about it. (Whether the person's own role
+allows the action at all is checked apart, on both sides.) Every error has one shape, `{code, detail, fields}`, so a
 form can put each message beside its field. An address that leads nowhere is "not found", whether the
 record is missing, belongs to another company, or the address was mistyped.
 
