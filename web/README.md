@@ -102,11 +102,24 @@ in. It lends the screen four things and no more: its type, its palette, its dens
    a stock level, or whether something is allowed. If a screen needs a figure, the API gives it. The same
    goes for a rule: a page does not test a record's name, repeat a limit ("over 30 days") or restate why
    something is refused. The API says it, in a field made for the purpose (`settled`, `sold`, `is_base`,
-   `standing`, `locked`, `overdue_after_days`) or in its refusal. If the field is missing, add it to the API.
+   `standing`, `locked`, `cannot_remove`, `overdue_after_days`, `totals` that are null when there is
+   nothing to add up) or in its refusal. If the field is missing, add it to the API. Where the line is:
+   - **The decision is always the API's.** Whether a role can be removed is `cannot_remove === null`,
+     never a look at how many people hold it. Whether sums are shown is whether `totals` came.
+   - **A reason that could be one of several is the API's sentence.** `locked` and `cannot_remove` on a
+     role, `locked` on a user and on a permission: show the sentence, in a `<Notice>` or as a hint.
+   - **The words for a field that means one thing can be the page's.** "Sold, so its size is fixed" for
+     `sold`; "Paid in full" for `settled`. So can a hint that says what a field is for ("Switch off to
+     stop it being sold") and a dialog's sentence about what its action will do. None of them gives a
+     number or a condition the API enforces.
+   - **A page may follow data the API gives to show what a choice carries with it.** Ticking a
+     permission ticks what its `requires` names. The API still completes the set itself on saving.
 2. **Money and quantities are text from the API to the screen and back.** Never `Number()`, never
    arithmetic, never a comparison, never a look at the sign or a `"-" +` in front. `<Money value="5568.00" />`
    writes `5,568.00` from the text. Whether a balance is owed or paid ahead is the API's `standing`
    (`standingName(standing)` gives the words); which way a stock correction goes is its `direction`.
+   (Telling whether a field was changed, by its text against what was loaded, is not a comparison of
+   amounts: `100` typed over `100.00` counts as changed, and the API decides what it means.)
 3. **A list is a table in a white panel**, paged by the server, with its filters and page number in the
    address so it can be linked to and the back button works. No sorting the API does not offer.
 4. **A form is a page**, with its own address. A dialog is only for a decision that needs a reason or a
@@ -114,13 +127,19 @@ in. It lends the screen four things and no more: its type, its palette, its dens
 5. **The server validates.** A form uses the browser's own checks (`required`, input type) and nothing
    more. What the API says about a value is shown beside the field of that name, in the API's words.
    What is read from the address is the one thing a page checks itself, and only for shape, so that a
-   mistyped or cut-off link shows the list unfiltered instead of an error about a value nobody typed:
-   `isId(text)` for a record's id, `isDay(text)` for a From or To.
+   mistyped or cut-off link shows the list unfiltered instead of an error about a value nobody typed.
+   A list says the shape of each filter once, to `useListParams`: `isId` for a record's id, `isDay` for
+   a From or To, `oneOf([...])` for a status or any other fixed set of words. A value that does not fit
+   is then not set, everywhere: not sent, not shown in its field, not counted as a filter. The search
+   text `q` is held to the length the API takes without being asked.
 6. **Every state has something to say**: loading (the shape of what is coming, not a spinner), nothing
    yet (what belongs here and how the first one arrives), nothing that matches, failed (what the API
    said, and a way to try again), and not allowed.
 7. **Never show an action that will be refused.** Check `can("orders.create")` and leave the button out.
-   A page the role may not open shows `<NoAccessPage />` and asks the API for nothing.
+   A page the role may not open shows `<NoAccessPage />` and asks the API for nothing. The blocks keep
+   to it too: `<Problem>` leaves "Try again" out after a refusal (a 4xx), which would only be refused
+   again, so always give it `onRetry`; a `<Dialog>` told its decision is no longer `possible` offers
+   only Close.
 8. **Plain words.** A button names its action ("Record payment", not "Submit"). Sentence case. No
    "successfully", no exclamation marks. Say customer, van, packet, carton, shilling.
 9. **It works from the keyboard and at 390px wide.** Real headings in order, a label on every control,
@@ -130,15 +149,16 @@ in. It lends the screen four things and no more: its type, its palette, its dens
 
 ```tsx
 const FILTERS = { q: "", status: "", customer: "" };       // every filter, with its value when unset
+const SHAPES = { status: oneOf(["draft", "confirmed", "cancelled"]), customer: isId };
 
 export function OrdersPage() {
   const can = useCan();
-  const [filters, setFilter, paging] = useListParams(FILTERS);
+  const [filters, setFilter, paging] = useListParams(FILTERS, { shapes: SHAPES });
   const allowed = can("orders.view");
   const orders = useListOrders(
     {
       q: filters.q || undefined,                             // an unset filter is not sent
-      customer_id: isId(filters.customer) ? filters.customer : undefined,
+      customer_id: filters.customer || undefined,            // an id, or it would not have been taken
       limit: paging.limit,
       offset: paging.offset,
     },
@@ -185,7 +205,9 @@ A column with `under` is in the page twice, once as a column and once as the fol
 showing at any width. A unit test (which has no stylesheet) therefore finds its text twice: use
 `getAllByText`.
 
-When the API returns `totals` for a list, show them with `<Totals>` as the first thing inside the panel.
+When the API returns `totals` for a list, show them with `<Totals>` as the first thing inside the panel,
+whenever they came: they are null when there is nothing to add up (no confirmed order in the list, only
+rejected payments), and the page never looks at a count or a filter to decide.
 Write a document number that is a link with `<SerialLink to=...>`, and give it `state={{ from }}` when
 the document's page should lead back to the list as it was left. On a document's own page put the
 number in the heading: `<Page title="Payment RC-000088" heading={<>Payment <Serial>RC-000088</Serial></>}>`,
@@ -193,10 +215,13 @@ and close its lines with `<Sums>` (subtotal, tax, and the total ruled off).
 A button repeated on every row says what it is about with `about`: `<Button about={category.name}>Switch off</Button>`
 is read aloud, and found by a test, as "Switch off Kiosk".
 
-`<SearchBox>` stops at 100 characters, the longest search the API takes; say `maxLength` only for a
-shorter one. A page number past the end of the list is not an error and has no message: `<Pager>` moves
-to the last page there is. A second list on the same page keeps its page number under its own name in
-the address and reads it with `pageFromParam(params.get("region_page"))`.
+`<SearchBox>` stops at 100 characters, the longest search the API takes (`SEARCH_LENGTH`); say
+`maxLength` only for a shorter one. A longer text in the address is no search at all: `useListParams`
+sees to that for a list's `q`, and `searchFromParam(text)` for a page that reads it another way. A
+page number past the end of the list is not an error and has no message: `<Pager>` moves to the last
+page there is. A second list on the same page keeps its page number under its own name in the address
+and reads it with `pageFromParam(params.get("region_page"))`. A list with its own number of rows says
+so in the options: `useListParams(FILTERS, { pageSize: 50 })`.
 
 Address names other pages already link with, and every list uses: `q` for the search, `page`,
 `from` and `to` for dates, `customer`, `warehouse`, `product`, `route`, `rep` for a record's id, `status`
@@ -238,10 +263,17 @@ marked "optional" for you.
   not the other way round: a `<Field>` labels the control that is its direct child. A picker's
   `placeholder` says what to choose ("Choose a customer"); typing on it starts the search.
 - A message that is about more than one field, or about none (all of a role's permissions, a whole
-  line), is `<Refusal field="permissions" />` where it belongs on the page. A refusal inside a dialog is
-  `<Refusal error={mutation.error} />`.
-- An edit form takes its record with `values` and `resetOptions: { keepDirtyValues: true }`, so when the
-  record is read again the fields follow it except where the person has typed.
+  line), is `<Refusal field="permissions" />` where it belongs on the page.
+- **A dialog** says a refusal inside itself, with `<Refusal error={mutation.error} />` or the top of
+  its `<Form>`, and stays open; it closes when the action succeeds. Give it `possible`: the same test
+  that shows the button that opens it (`order.status === "draft"`), read from the record as it is now.
+  A refusal reads the record again, so when someone else got there first the test turns false under
+  the open dialog, its buttons give way to Close, and the refusal stays to be read beside the record
+  as it now is. When a dialog closes, the keyboard goes back to the button that opened it, or to the
+  page's heading when that button is gone. The dialog sees to both.
+- Every edit form takes its record with `values` and `resetOptions: { keepDirtyValues: true }`, never
+  `defaultValues` from the record: when the record is read again (after a refusal, for one) the fields
+  follow it except where the person has typed.
 - A control in a table cell, named by its column heading, is `<Field label="Quantity" labelHidden name=...>`.
 - A document made here that the phone app can also make (an order, a payment, a stock movement) takes a
   client-made `id`. Make one `crypto.randomUUID()` when the form opens and send it with every try, so a
@@ -254,7 +286,7 @@ marked "optional" for you.
 | `Page` | Every screen: its title (also the browser tab's), `heading`, `meta`, `actions`, `back`, and `width="form"` for a form. |
 | `Panel` | A white page on the paper ground. `flush` for a table. Never one inside another. |
 | `DataTable`, `Pager`, `SearchBox`, `FilterBar`, `Totals` | A list, and the API's totals over it. |
-| `Sums` | The figures that close a document: subtotal, tax, and the `total` ruled off. |
+| `Sums` | The figures that close a document: subtotal, tax, and the `total` ruled off. A figure left out shows a dash, and is not ruled off until it is one. |
 | `Form`, `Field`, `FormSection`, `FormActions`, `Refusal` | A form, and the API's sentence for a refusal that has no field to sit beside. |
 | `TextInput`, `DecimalInput`, `DateInput`, `DateTimeInput`, `PasswordInput`, `Textarea`, `Select`, `Checkbox`, `Picker` | Controls. Each goes in a `Field`, except `Checkbox`, which brings its own label. |
 | `Button`, `LinkButton` | `primary` (one a page), `secondary`, `quiet` (a way out), `danger` (undoes or refuses). `about` names the row a repeated button is on. |
@@ -263,14 +295,15 @@ marked "optional" for you.
 | `Stamp`, `orderStamp`, `paymentStamp` | A document's state, and stock running low. `landing` plays the press-in once, when the person has just made the decision. |
 | `InUse` | Whether a record is active or switched off. |
 | `Facts`, `Fact` | A record's details as labels and values. An empty one says "Not set". |
-| `Empty`, `Problem`, `Skeleton` | Nothing here, something failed, something is coming. |
+| `Empty`, `Problem`, `Skeleton` | Nothing here, something failed (with "Try again" unless the API refused), something is coming. |
 | `Notice` | Something true about the page to know before acting, which is not a failure: no price list is the default. |
 | `NoAccessPage`, `NotFoundPage` | A page the role may not open; an address with nothing behind it (also for a 404 from the API). |
-| `Dialog`, `Menu`, `notify.done`, `notify.problem` | A decision that needs a reason, a few actions behind a button, a short message after an action. |
+| `Dialog`, `Menu`, `notify.done`, `notify.problem` | A decision that needs a reason (`possible` withdraws its action), a few actions behind a button, a short message after an action. |
 
 From `@/lib`: `useCan`, `useSession`, `useCompany` (name, time zone, currency), `currencyLabel(code)` for
-a currency that is not the company's own, `useListParams`, `pageFromParam`, `isId`, `isDay`, `orNull`,
-`only`, `groupPermissions`, `standingName`, and the formatting behind the figures (`formatMoney`,
+a currency that is not the company's own, `useListParams`, `pageFromParam`, `searchFromParam`,
+`SEARCH_LENGTH`, `isId`, `isDay`, `oneOf`, `orNull`, `only`, `groupPermissions`, `standingName`, and the
+formatting behind the figures (`formatMoney`,
 `formatDay`, `todayIn`, `shiftDay`, `shortName`, `stampDetail`, `momentFromInput`, `inputFromMoment`).
 
 Compose screens from these. Do not restyle them, and do not build a second version of one. If something
@@ -285,8 +318,9 @@ A hook is named after the API's operation: `list_orders` is `useListOrders`, `cr
 
 - A hook resolves to the response body itself: `orders.data.items`.
 - Every failure is an `ApiError` with `status`, `code` (for code to branch on), `detail` (a sentence a
-  person can be shown) and `fields`. `<Problem error>`, `<Form error>` and `notify.problem(error)` show
-  it; a page rarely needs to look inside.
+  person can be shown), `fields`, and `refused` (the API said no, a 4xx, as against a server that fell
+  over or could not be reached). `<Problem error>`, `<Form error>` and `notify.problem(error)` show it;
+  a page rarely needs to look inside.
 - **Nothing is refreshed by hand.** After any save, everything that was fetched is marked out of date
   and what is on screen is asked for again (`src/app/queryClient.ts`). The records lean on each other
   too much for a page to know what its change touched. The same happens after a change the API
@@ -324,7 +358,12 @@ expect(api.to("GET /api/v1/customers")[0]?.url.searchParams.get("q")).toBe("shop
 ```
 
 `refusal(409, "already_exists", "Another customer already has this code.", [{ field: "code", message }])`
-is an API error for a handler to return. A request the test did not expect fails it by name.
+is an API error for a handler to return. A request the test did not expect fails it by name. To test
+"Try again", fail with a 500: after a refusal the button is not there.
+
+`src/test/rules.test.ts` reads the source of every area for the rules a type-checker cannot see: a
+`refetch()` anywhere but behind "Try again", a hand-built link or alert, a name cut short, a sign read
+or written, arithmetic on what the API sent. A page that breaks one fails there, by file and line.
 `renderPage` returns the router (to see where the page went) and the session (to see that the page
 signed out or reloaded it).
 
