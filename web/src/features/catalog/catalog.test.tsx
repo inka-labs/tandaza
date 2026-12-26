@@ -46,6 +46,11 @@ function open(path: string, permissions: string[]) {
   return renderPage(<CatalogRoutes />, { path, route: "/catalog/*", permissions });
 }
 
+/** The page opened in a company that keeps its books in another currency (the test kit's is shillings). */
+function openIn(currency: string, path: string, permissions: string[]) {
+  return renderPage(<CatalogRoutes />, { path, route: "/catalog/*", permissions, currency });
+}
+
 describe("the list of products", () => {
   it("asks the API for what the address says, and shows packs and tax rate", async () => {
     const api = mockApi({ ...categories, "GET /api/v1/catalog/products": () => page([product]) });
@@ -62,6 +67,18 @@ describe("the list of products", () => {
       limit: "25",
       offset: "25",
     });
+  });
+
+  it("sends no category or state the address holds that is not one, shows the defaults and counts none", async () => {
+    const api = mockApi({ ...categories, "GET /api/v1/catalog/products": () => page([product]) });
+    open("/catalog/products?category=abc&state=zzz", VIEW);
+    await screen.findByRole("link", { name: product.name });
+    const sent = Object.fromEntries(api.to("GET /api/v1/catalog/products")[0]?.url.searchParams ?? []);
+    expect(sent).not.toHaveProperty("category_id");
+    expect(sent.is_active).toBe("true");
+    expect(screen.getByLabelText("Category")).toHaveValue("");
+    expect(screen.getByLabelText("State")).toHaveValue("active");
+    expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
   });
 
   it("shows active products unless asked otherwise", async () => {
@@ -152,6 +169,38 @@ describe("adding a product", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add product" }));
     await waitFor(() => expect(api.to("POST /api/v1/catalog/products")).toHaveLength(1));
     expect(api.to("POST /api/v1/catalog/products")[0]?.body).toMatchObject({ tax_rate: "0" });
+  });
+
+  it("says so under the fields when the categories cannot be read, and asks again from Try again", async () => {
+    let fail = true;
+    const api = mockApi({
+      "GET /api/v1/catalog/categories": () =>
+        fail
+          ? refusal(500, "server_error", "The server had a problem.")
+          : categories["GET /api/v1/catalog/categories"](),
+    });
+    open("/catalog/products/new", MANAGE);
+
+    const said = await screen.findByRole("alert");
+    expect(said).toHaveTextContent("The categories could not be loaded. The server had a problem.");
+    // The rest of the form is there to be filled in: a product may have no category.
+    expect(screen.getByLabelText("SKU")).toBeEnabled();
+
+    fail = false;
+    await userEvent.click(within(said).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(api.to("GET /api/v1/catalog/categories")).toHaveLength(2);
+  });
+
+  it("offers no way to ask again for categories the API refused, which it would refuse again", async () => {
+    mockApi({
+      "GET /api/v1/catalog/categories": () => refusal(403, "forbidden", "Your role does not allow this."),
+    });
+    open("/catalog/products/new", MANAGE);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The categories could not be loaded. Your role does not allow this.",
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
   it("asks again for the categories when the API says the one chosen is gone", async () => {
@@ -291,6 +340,139 @@ describe("one product", () => {
     expect(screen.queryByLabelText(/^Holds/)).not.toBeInTheDocument();
   });
 
+  it("counts each price's size in the pack the API marks as the smallest, wherever it is and whatever its size", async () => {
+    const sachets = {
+      ...product,
+      units: [
+        { id: CARTON, name: "Carton", factor: "12.000", sold: false, is_base: false },
+        { id: PACKET, name: "Sachet", factor: "6.000", sold: false, is_base: true },
+      ],
+    };
+    mockApi({
+      ...routes,
+      [`GET /api/v1/catalog/products/${PRODUCT}`]: () => sachets,
+      [`GET /api/v1/catalog/products/${PRODUCT}/prices`]: () => [
+        {
+          price_list: standard,
+          product_unit_id: CARTON,
+          unit_name: "Carton",
+          factor: "12.000",
+          price: "700.00",
+        },
+      ],
+    });
+    open(`/catalog/products/${PRODUCT}`, VIEW);
+    const table = await screen.findByRole("table", { name: "Prices of this product on every price list" });
+    expect(await within(table).findByText("700.00")).toBeInTheDocument();
+    expect(within(table).getByRole("row", { name: /Carton/ })).toHaveTextContent("12 sachets");
+  });
+
+  it("asks for a pack's size without saying when it can be changed, leaving that to the API", async () => {
+    mockApi(routes);
+    open(`/catalog/products/${PRODUCT}`, MANAGE);
+    expect(await screen.findAllByLabelText(/^Holds/)).toHaveLength(1);
+    expect(screen.getByLabelText(/^Holds/)).toHaveAccessibleDescription(
+      "How many of the smallest pack this pack holds.",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Change Carton pack" }));
+    expect(screen.getByLabelText(/^Holds/)).toHaveAccessibleDescription(
+      "How many of the smallest pack this pack holds.",
+    );
+  });
+
+  it("says what Active is for, without saying what the API will refuse", async () => {
+    mockApi(routes);
+    open(`/catalog/products/${PRODUCT}`, MANAGE);
+    expect(await screen.findByLabelText("Active")).toHaveAccessibleDescription(
+      "Untick to stop it being sold.",
+    );
+  });
+
+  it("does not tell a viewer that a pack is sold", async () => {
+    mockApi({ ...routes, [`GET /api/v1/catalog/products/${PRODUCT}`]: () => sold });
+    open(`/catalog/products/${PRODUCT}`, VIEW);
+    await screen.findByRole("heading", { name: product.name });
+    expect(screen.queryByText(/Sold, so its size is fixed/)).not.toBeInTheDocument();
+  });
+
+  describe("removing a pack", () => {
+    const refused = () => refusal(409, "conflict", "This pack is used by a price list that is in use.");
+
+    it("closes the dialog and says so when it is removed", async () => {
+      const done = vi.spyOn(notify, "done");
+      const api = mockApi({
+        ...routes,
+        [`DELETE /api/v1/catalog/products/${PRODUCT}/units/${CARTON}`]: () => undefined,
+      });
+      open(`/catalog/products/${PRODUCT}`, MANAGE);
+      await userEvent.click(await screen.findByRole("button", { name: "Remove Carton pack" }));
+      const dialog = screen.getByRole("dialog");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Remove pack" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(api.calls.filter((call) => call.method === "DELETE")).toHaveLength(1);
+      expect(done).toHaveBeenCalledWith("Carton pack removed");
+    });
+
+    it("stays open with the API's sentence inside it, still offering to remove, when it is refused", async () => {
+      const problem = vi.spyOn(notify, "problem");
+      mockApi({
+        ...routes,
+        [`DELETE /api/v1/catalog/products/${PRODUCT}/units/${CARTON}`]: refused,
+      });
+      open(`/catalog/products/${PRODUCT}`, MANAGE);
+      await userEvent.click(await screen.findByRole("button", { name: "Remove Carton pack" }));
+      await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove pack" }));
+      const dialog = screen.getByRole("dialog");
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+        "This pack is used by a price list that is in use.",
+      );
+      expect(within(dialog).getByRole("button", { name: "Remove pack" })).toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: "Keep it" })).toBeInTheDocument();
+      expect(problem).not.toHaveBeenCalled();
+    });
+
+    it("offers only Close, beside the sentence, when the pack has since been sold", async () => {
+      let reads = 0;
+      mockApi({
+        ...routes,
+        [`GET /api/v1/catalog/products/${PRODUCT}`]: () => {
+          reads += 1;
+          return reads === 1 ? product : sold;
+        },
+        [`DELETE /api/v1/catalog/products/${PRODUCT}/units/${CARTON}`]: () =>
+          refusal(409, "conflict", "This pack has been sold, so it cannot be removed."),
+      });
+      open(`/catalog/products/${PRODUCT}`, MANAGE);
+      await userEvent.click(await screen.findByRole("button", { name: "Remove Carton pack" }));
+      await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove pack" }));
+      const dialog = screen.getByRole("dialog");
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+        "This pack has been sold, so it cannot be removed.",
+      );
+      await waitFor(() =>
+        expect(within(dialog).queryByRole("button", { name: "Remove pack" })).not.toBeInTheDocument(),
+      );
+      expect(within(dialog).queryByRole("button", { name: "Keep it" })).not.toBeInTheDocument();
+      expect(within(dialog).getAllByRole("button", { name: "Close" })).toHaveLength(1);
+      expect(within(dialog).getByRole("alert")).toBeInTheDocument();
+    });
+
+    it("does not carry a refusal over to the next pack asked about", async () => {
+      mockApi({
+        ...routes,
+        [`DELETE /api/v1/catalog/products/${PRODUCT}/units/${CARTON}`]: refused,
+      });
+      open(`/catalog/products/${PRODUCT}`, MANAGE);
+      await userEvent.click(await screen.findByRole("button", { name: "Remove Carton pack" }));
+      await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove pack" }));
+      await within(screen.getByRole("dialog")).findByRole("alert");
+      await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Keep it" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      await userEvent.click(screen.getByRole("button", { name: "Remove Carton pack" }));
+      expect(within(screen.getByRole("dialog")).queryByRole("alert")).not.toBeInTheDocument();
+    });
+  });
+
   const sold = {
     ...product,
     units: [
@@ -410,6 +592,14 @@ describe("one product", () => {
 describe("categories", () => {
   const tea = { id: TEA, name: "Tea", is_active: true };
 
+  it("takes a state the address holds that is not one as the default, so an empty list is not 'no match'", async () => {
+    const api = mockApi({ "GET /api/v1/catalog/categories": () => page([]) });
+    open("/catalog/categories?state=zzz", MANAGE);
+    expect(await screen.findByText("No categories yet")).toBeInTheDocument();
+    expect(api.to("GET /api/v1/catalog/categories")[0]?.url.searchParams.get("is_active")).toBe("true");
+    expect(screen.getByLabelText("State")).toHaveValue("active");
+  });
+
   it("switches one off with one press and sends only that", async () => {
     const api = mockApi({
       "GET /api/v1/catalog/categories": () => page([tea]),
@@ -483,6 +673,28 @@ describe("price lists", () => {
     );
   });
 
+  it("offers no Make default for a list that is switched off", async () => {
+    mockApi({
+      "GET /api/v1/catalog/price-lists": () => [standard, { ...wholesale, is_active: false }],
+    });
+    open("/catalog/price-lists", MANAGE);
+    await screen.findByRole("link", { name: "Wholesale" });
+    expect(screen.queryByRole("button", { name: /Make default/ })).not.toBeInTheDocument();
+  });
+
+  it("sends no state the address holds that is not one, and shows every list, so an empty one is not 'no match'", async () => {
+    const api = mockApi({ "GET /api/v1/catalog/price-lists": () => [standard, wholesale] });
+    const first = open("/catalog/price-lists?state=zzz", MANAGE);
+    await screen.findByRole("link", { name: "Wholesale" });
+    expect(api.to("GET /api/v1/catalog/price-lists")[0]?.url.searchParams.has("is_active")).toBe(false);
+    expect(screen.getByLabelText("State")).toHaveValue("all");
+    first.unmount();
+
+    mockApi({ "GET /api/v1/catalog/price-lists": () => [] });
+    open("/catalog/price-lists?state=zzz", MANAGE);
+    expect(await screen.findByText("No price lists yet")).toBeInTheDocument();
+  });
+
   it("gives a viewer no actions", async () => {
     mockApi({ "GET /api/v1/catalog/price-lists": () => [standard, wholesale] });
     open("/catalog/price-lists", VIEW);
@@ -543,6 +755,16 @@ describe("price lists", () => {
     expect(currency).not.toHaveAccessibleDescription(/ISO/);
   });
 
+  it("starts a new list in a company's own currency whatever it is, and sends that", async () => {
+    const api = mockApi({ "POST /api/v1/catalog/price-lists": () => ({ ...wholesale, currency: "UGX" }) });
+    openIn("UGX", "/catalog/price-lists/new", MANAGE);
+    expect(await screen.findByLabelText("Currency")).toHaveValue("UGX");
+    await userEvent.type(screen.getByLabelText("Name"), "Wholesale");
+    await userEvent.click(screen.getByRole("button", { name: "Add price list" }));
+    await waitFor(() => expect(api.to("POST /api/v1/catalog/price-lists")).toHaveLength(1));
+    expect(api.to("POST /api/v1/catalog/price-lists")[0]?.body).toMatchObject({ currency: "UGX" });
+  });
+
   it("sends a new list with the currency as typed and goes to it", async () => {
     const api = mockApi({ "POST /api/v1/catalog/price-lists": () => ({ ...wholesale }) });
     const { router } = open("/catalog/price-lists/new", MANAGE);
@@ -582,6 +804,29 @@ describe("one price list", () => {
       limit: "50",
       offset: "0",
     });
+  });
+
+  it("sends no Show the address holds that is not one, and counts none, so an empty list is not 'no match'", async () => {
+    const api = mockApi(routes);
+    const first = open(`/catalog/price-lists/${LIST}?show=zzz`, VIEW);
+    await screen.findByText("62.00");
+    expect(api.to(`GET /api/v1/catalog/price-lists/${LIST}/prices`)[0]?.url.searchParams.has("priced")).toBe(
+      false,
+    );
+    expect(screen.getByLabelText("Show")).toHaveValue("");
+    first.unmount();
+
+    mockApi({
+      ...routes,
+      [`GET /api/v1/catalog/price-lists/${LIST}/prices`]: () => ({
+        items: [],
+        total: 0,
+        limit: 50,
+        offset: 0,
+      }),
+    });
+    open(`/catalog/price-lists/${LIST}?show=zzz`, VIEW);
+    expect(await screen.findByText("No products on sale")).toBeInTheDocument();
   });
 
   it("shows a viewer figures and words only: no inputs, no bar, no details", async () => {
@@ -743,22 +988,73 @@ describe("one price list", () => {
     expect(api.to(`PATCH /api/v1/catalog/price-lists/${LIST}`)[0]?.body).toEqual({ name: "Retail" });
   });
 
-  it("says the API's sentence when a price cannot be removed", async () => {
-    const problem = vi.spyOn(notify, "problem");
-    mockApi({
-      ...routes,
-      [`DELETE /api/v1/catalog/price-lists/${LIST}/prices/${PACKET}`]: () =>
-        refusal(409, "conflict", "That price is in use."),
+  describe("removing a price", () => {
+    const remove = `DELETE /api/v1/catalog/price-lists/${LIST}/prices/${PACKET}`;
+    const open_ = async () => {
+      open(`/catalog/price-lists/${LIST}`, MANAGE);
+      await userEvent.click(
+        await screen.findByRole("button", { name: `Remove price ${product.name}, Packet` }),
+      );
+      return screen.getByRole("dialog");
+    };
+
+    it("closes the dialog and says so when it is removed", async () => {
+      const done = vi.spyOn(notify, "done");
+      mockApi({ ...routes, [remove]: () => undefined });
+      const dialog = await open_();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Remove price" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(done).toHaveBeenCalledWith(`Price removed from ${product.name}, Packet`);
     });
-    open(`/catalog/price-lists/${LIST}`, MANAGE);
-    await userEvent.click(
-      await screen.findByRole("button", { name: `Remove price ${product.name}, Packet` }),
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Remove price" }));
-    await waitFor(() => expect(problem).toHaveBeenCalled());
-    expect((problem.mock.calls[0]?.[0] as { detail: string } | undefined)?.detail).toBe(
-      "That price is in use.",
-    );
+
+    it("stays open with the API's sentence inside it, still offering to remove, when it is refused", async () => {
+      const problem = vi.spyOn(notify, "problem");
+      mockApi({ ...routes, [remove]: () => refusal(409, "conflict", "That price is in use.") });
+      const dialog = await open_();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Remove price" }));
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent("That price is in use.");
+      expect(within(dialog).getByRole("button", { name: "Remove price" })).toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: "Keep it" })).toBeInTheDocument();
+      expect(problem).not.toHaveBeenCalled();
+    });
+
+    it("does not carry a refusal over to the next price asked about", async () => {
+      mockApi({ ...routes, [remove]: () => refusal(409, "conflict", "That price is in use.") });
+      const dialog = await open_();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Remove price" }));
+      await within(dialog).findByRole("alert");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Keep it" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      await userEvent.click(screen.getByRole("button", { name: `Remove price ${product.name}, Packet` }));
+      expect(within(screen.getByRole("dialog")).queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("offers only Close, beside the sentence, when someone else has removed the price first", async () => {
+      let reads = 0;
+      mockApi({
+        ...routes,
+        [`GET /api/v1/catalog/price-lists/${LIST}/prices`]: () => {
+          reads += 1;
+          return {
+            items: reads === 1 ? rows : [price(PACKET, "Packet", null), price(CARTON, "Carton", null)],
+            total: 2,
+            limit: 50,
+            offset: 0,
+          };
+        },
+        [remove]: () => refusal(404, "not_found", "There is no price for this pack on this list."),
+      });
+      const dialog = await open_();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Remove price" }));
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+        "There is no price for this pack on this list.",
+      );
+      await waitFor(() =>
+        expect(within(dialog).queryByRole("button", { name: "Remove price" })).not.toBeInTheDocument(),
+      );
+      expect(within(dialog).queryByRole("button", { name: "Keep it" })).not.toBeInTheDocument();
+      expect(within(dialog).getAllByRole("button", { name: "Close" })).toHaveLength(1);
+    });
   });
 
   it("says nothing is waiting when the Waiting filter is empty", async () => {

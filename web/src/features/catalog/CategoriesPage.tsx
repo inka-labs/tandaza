@@ -25,13 +25,13 @@ import {
   Select,
   TextLink,
 } from "@/ui";
-import { IS_ACTIVE } from "./words";
+import { IS_ACTIVE, STATE_SHAPE } from "./words";
 
 const FILTERS = { q: "", state: "active" };
 
 export function CategoriesPage() {
   const can = useCan();
-  const [filters, setFilter, paging] = useListParams(FILTERS);
+  const [filters, setFilter, paging] = useListParams(FILTERS, { shapes: { state: STATE_SHAPE } });
   const allowed = can("catalog.view");
   const manage = can("catalog.manage");
 

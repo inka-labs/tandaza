@@ -38,6 +38,7 @@ import {
   Panel,
   Problem,
   Quantity,
+  Refusal,
   Select,
   Skeleton,
   TextInput,
@@ -213,7 +214,7 @@ function DetailsForm({ product }: { product: ProductRead }) {
           </Field>
           <Checkbox
             label="Active"
-            hint="A product that is switched off cannot be sold."
+            hint="Untick to stop it being sold."
             className="sm:col-span-2"
             {...form.register("is_active")}
           />
@@ -249,13 +250,17 @@ function Packs({ product, manage }: { product: ProductRead; manage: boolean }) {
           notify.done(`${unit.name} pack removed`);
           setRemoving(null);
         },
-        onError: (error) => {
-          notify.problem(error);
-          setRemoving(null);
-        },
       },
     );
   }
+
+  function askToRemove(unit: ProductUnitRead | null) {
+    remove.reset();
+    setRemoving(unit);
+  }
+
+  // The pack as it is now: the same test that offers the button that opened the dialog.
+  const pack = removing ? product.units.find((unit) => unit.id === removing.id) : undefined;
 
   const columns: Column<ProductUnitRead>[] = [
     {
@@ -298,7 +303,7 @@ function Packs({ product, manage }: { product: ProductRead; manage: boolean }) {
                     size="sm"
                     variant="danger"
                     about={`${unit.name} pack`}
-                    onClick={() => setRemoving(unit)}
+                    onClick={() => askToRemove(unit)}
                   >
                     Remove
                   </Button>
@@ -333,8 +338,9 @@ function Packs({ product, manage }: { product: ProductRead; manage: boolean }) {
       <Dialog
         open={removing !== null}
         onOpenChange={(open) => {
-          if (!open) setRemoving(null);
+          if (!open) askToRemove(null);
         }}
+        possible={!!pack && !pack.is_base && !pack.sold}
         title={removing ? `Remove the ${removing.name} pack?` : "Remove pack"}
         description="Its prices on every list go with it."
         footer={
@@ -346,12 +352,14 @@ function Packs({ product, manage }: { product: ProductRead; manage: boolean }) {
             >
               Remove pack
             </Button>
-            <Button variant="quiet" onClick={() => setRemoving(null)}>
+            <Button variant="quiet" onClick={() => askToRemove(null)}>
               Keep it
             </Button>
           </>
         }
-      />
+      >
+        <Refusal error={remove.error} />
+      </Dialog>
     </>
   );
 }
@@ -419,16 +427,7 @@ function PackForm({
           {changing?.sold ? (
             <p className="text-ink-2 sm:pt-8">Sold, so its size is fixed.</p>
           ) : isBase ? null : (
-            <Field
-              label="Holds"
-              name="factor"
-              hint={
-                changing
-                  ? "How many of the smallest pack this pack holds. The size can change only while no order has sold the pack."
-                  : "How many of the smallest pack this pack holds. A pack's size cannot be changed once it has been sold."
-              }
-              required
-            >
+            <Field label="Holds" name="factor" hint="How many of the smallest pack this pack holds." required>
               <DecimalInput {...form.register("factor")} />
             </Field>
           )}

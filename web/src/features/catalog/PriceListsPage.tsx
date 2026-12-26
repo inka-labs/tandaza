@@ -21,7 +21,7 @@ import {
   Select,
   TextLink,
 } from "@/ui";
-import { IS_ACTIVE } from "./words";
+import { IS_ACTIVE, STATE_SHAPE } from "./words";
 
 // A short list that is not paged, so it opens showing every list: which one is the default matters
 // even when that one has been switched off.
@@ -29,7 +29,7 @@ const FILTERS = { q: "", state: "all" };
 
 export function PriceListsPage() {
   const can = useCan();
-  const [filters, setFilter] = useListParams(FILTERS);
+  const [filters, setFilter] = useListParams(FILTERS, { shapes: { state: STATE_SHAPE } });
   const allowed = can("catalog.view");
   const manage = can("catalog.manage");
 

@@ -212,6 +212,47 @@ test("a pack an order has used can be renamed but not resized or removed, and th
   ).toBeVisible();
 });
 
+test("a pack that an order has used since the page opened is refused inside the dialog, which then offers only Close", async ({
+  page,
+  api,
+  trading,
+  signIn,
+}) => {
+  const sku = `R-${unique()}`;
+  const made = await api.post<Product>("/api/v1/catalog/products", {
+    sku,
+    name: `Refused ${sku}`,
+    units: [
+      { name: "Packet", factor: "1" },
+      { name: "Carton", factor: "6" },
+    ],
+  });
+  await api.put(`/api/v1/catalog/price-lists/${trading.priceList.id}/prices`, {
+    prices: made.units.map((unit) => ({ product_unit_id: unit.id, price: "10.00" })),
+  });
+  await signIn(`/catalog/products/${made.id}`);
+  await expect(page.getByRole("button", { name: "Remove Carton pack", exact: true })).toBeVisible();
+  // Another person sells a carton while the page is open.
+  const carton = made.units.find((unit) => unit.name === "Carton");
+  await api.post("/api/v1/orders", {
+    customer_id: trading.customer.id,
+    warehouse_id: trading.van.id,
+    lines: [{ product_unit_id: carton?.id, quantity: "1" }],
+    confirm: false,
+  });
+  await page.getByRole("button", { name: "Remove Carton pack", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Remove pack" }).click();
+  // The API's sentence is read inside the dialog, which is still open and has nothing left to offer
+  // but Close, beside the record as it now is.
+  await expect(dialog.getByRole("alert")).not.toBeEmpty();
+  await expect(dialog.getByRole("button", { name: "Remove pack" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Close" })).toHaveCount(1);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Sold, so its size is fixed", { exact: true })).toHaveCount(1);
+});
+
 test("a price is removed from the list after a second look, from a button that names its pack", async ({
   page,
   api,
@@ -237,6 +278,41 @@ test("a price is removed from the list after a second look, from a button that n
     { query: { q: sku } },
   );
   expect(stored.items.map((row) => row.price)).toEqual([null]);
+});
+
+test("a price someone else removed first is refused inside the dialog, which then offers only Close", async ({
+  page,
+  api,
+  trading,
+  signIn,
+}) => {
+  const sku = `G-${unique()}`;
+  const made = await api.post<Product>("/api/v1/catalog/products", {
+    sku,
+    name: `Gone ${sku}`,
+    units: [{ name: "Packet", factor: "1" }],
+  });
+  const unit = made.units[0];
+  if (!unit) throw new Error("The product came back without its pack");
+  const prices = `/api/v1/catalog/price-lists/${trading.priceList.id}/prices`;
+  await api.put(prices, { prices: [{ product_unit_id: unit.id, price: "10.00" }] });
+  await signIn(`/catalog/price-lists/${trading.priceList.id}?q=${sku}`);
+  await page.getByRole("button", { name: `Remove price Gone ${sku}, Packet`, exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+
+  // Removed through the API while the dialog is open.
+  await api.delete(`${prices}/${unit.id}`);
+  await dialog.getByRole("button", { name: "Remove price" }).click();
+
+  // The API says there is nothing to remove, the prices are read again, and the dialog is left with
+  // what was said and the way out. The row behind it has no price.
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(dialog.getByRole("button")).toHaveText(["Close"]);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: `Price for Gone ${sku}, Packet` })).toHaveValue("");
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
 });
 
 test("a role that may look but not change sees no way to change", async ({

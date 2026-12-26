@@ -17,6 +17,7 @@ import {
   notify,
   Page,
   Panel,
+  Problem,
   Select,
   TextInput,
 } from "@/ui";
@@ -86,11 +87,7 @@ export function ProductFormPage() {
             <Field label="Name" name="name" required>
               <TextInput {...form.register("name")} autoComplete="off" />
             </Field>
-            <Field
-              label="Category"
-              name="category_id"
-              hint={categories.error ? "Categories did not load." : undefined}
-            >
+            <Field label="Category" name="category_id">
               <Select {...form.register("category_id")} disabled={categories.isPending}>
                 <option value="">No category</option>
                 {categories.data?.items.map((category) => (
@@ -108,11 +105,13 @@ export function ProductFormPage() {
               <DecimalInput {...form.register("tax_rate")} />
             </Field>
             {categories.error ? (
-              <div className="sm:col-span-2">
-                <Button size="sm" variant="quiet" onClick={() => void categories.refetch()}>
-                  Try again
-                </Button>
-              </div>
+              <Problem
+                small
+                className="sm:col-span-2"
+                what="The categories could not be loaded."
+                error={categories.error}
+                onRetry={() => void categories.refetch()}
+              />
             ) : null}
           </FormSection>
 

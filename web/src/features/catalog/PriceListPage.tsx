@@ -15,7 +15,7 @@ import {
 } from "@/api/generated/endpoints/catalog/catalog";
 import type { PriceListRead, PriceRead } from "@/api/generated/model";
 import { ApiError } from "@/api/http";
-import { currencyLabel, only, useCan, useListParams } from "@/lib";
+import { currencyLabel, oneOf, only, useCan, useListParams } from "@/lib";
 import {
   Button,
   Checkbox,
@@ -37,6 +37,7 @@ import {
   Pager,
   Panel,
   Problem,
+  Refusal,
   SearchBox,
   Select,
   Skeleton,
@@ -50,6 +51,9 @@ const PAGE = 50;
 
 /** What the "Show" filter sends as `priced`. */
 const PRICED: Record<string, boolean | undefined> = { waiting: false, priced: true };
+
+// What each filter must look like to be taken from the address; one that does not fit is not set.
+const SHAPES = { show: oneOf(Object.keys(PRICED)) };
 
 /** One price typed and not yet saved. `label` names its pack for a message about it. */
 interface Edit {
@@ -105,7 +109,7 @@ export function PriceListPage() {
 
 function Loaded({ list, manage }: { list: PriceListRead; manage: boolean }) {
   const currency = currencyLabel(list.currency);
-  const [filters, setFilter, paging] = useListParams(FILTERS, { pageSize: PAGE });
+  const [filters, setFilter, paging] = useListParams(FILTERS, { pageSize: PAGE, shapes: SHAPES });
   // Prices typed and not yet saved, by pack. They are kept while the person searches and pages.
   const [edits, setEdits] = useState<ReadonlyMap<string, Edit>>(new Map());
   const [removing, setRemoving] = useState<PriceRead | null>(null);
@@ -144,7 +148,8 @@ function Loaded({ list, manage }: { list: PriceListRead; manage: boolean }) {
   function type(row: PriceRead, text: string) {
     setEdits((current) => {
       const next = new Map(current);
-      // Typing back exactly what is stored is no change.
+      // The text typed against the text stored, not a comparison of amounts: 100 typed over 100.00 is
+      // a change, and the API decides what it means. Typing back exactly what is stored is none.
       if (text === (row.price ?? "")) next.delete(row.product_unit_id);
       else next.set(row.product_unit_id, { text, label: rowName(row) });
       return next;
@@ -185,13 +190,19 @@ function Loaded({ list, manage }: { list: PriceListRead; manage: boolean }) {
           notify.done(`Price removed from ${row.product_name}, ${row.unit_name}`);
           setRemoving(null);
         },
-        onError: (error) => {
-          notify.problem(error);
-          setRemoving(null);
-        },
       },
     );
   }
+
+  function askToRemove(row: PriceRead | null) {
+    remove.reset();
+    setRemoving(row);
+  }
+
+  // The price as it is now: the same test that offers the button that opened the dialog.
+  const standing = removing
+    ? prices.data?.items.find((row) => row.product_unit_id === removing.product_unit_id)
+    : undefined;
 
   const columns: Column<PriceRead>[] = [
     {
@@ -243,7 +254,7 @@ function Loaded({ list, manage }: { list: PriceListRead; manage: boolean }) {
                 variant="quiet"
                 size="sm"
                 about={`${row.product_name}, ${row.unit_name}`}
-                onClick={() => setRemoving(row)}
+                onClick={() => askToRemove(row)}
               >
                 Remove price
               </Button>
@@ -371,8 +382,9 @@ function Loaded({ list, manage }: { list: PriceListRead; manage: boolean }) {
       <Dialog
         open={removing !== null}
         onOpenChange={(open) => {
-          if (!open) setRemoving(null);
+          if (!open) askToRemove(null);
         }}
+        possible={!!standing && standing.price !== null}
         title="Remove this price?"
         description={
           removing
@@ -388,12 +400,14 @@ function Loaded({ list, manage }: { list: PriceListRead; manage: boolean }) {
             >
               Remove price
             </Button>
-            <Button variant="quiet" onClick={() => setRemoving(null)}>
+            <Button variant="quiet" onClick={() => askToRemove(null)}>
               Keep it
             </Button>
           </>
         }
-      />
+      >
+        <Refusal error={remove.error} />
+      </Dialog>
     </Page>
   );
 }

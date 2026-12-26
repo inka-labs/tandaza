@@ -22,20 +22,23 @@ import {
   Select,
   TextLink,
 } from "@/ui";
-import { IS_ACTIVE } from "./words";
+import { IS_ACTIVE, STATE_SHAPE } from "./words";
 
 const FILTERS = { q: "", category: "", state: "active" };
 
+// What each filter must look like to be taken from the address; one that does not fit is not set.
+const SHAPES = { category: isId, state: STATE_SHAPE };
+
 export function ProductsPage() {
   const can = useCan();
-  const [filters, setFilter, paging] = useListParams(FILTERS);
+  const [filters, setFilter, paging] = useListParams(FILTERS, { shapes: SHAPES });
   const allowed = can("catalog.view");
   const manage = can("catalog.manage");
 
   const products = useListProducts(
     {
       q: filters.q || undefined,
-      category_id: isId(filters.category) ? filters.category : undefined,
+      category_id: filters.category || undefined,
       is_active: IS_ACTIVE[filters.state],
       limit: paging.limit,
       offset: paging.offset,
