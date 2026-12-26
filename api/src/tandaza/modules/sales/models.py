@@ -33,7 +33,7 @@ class OrderLine(IdMixin, TenantMixin, Base):
 
     order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
     product_id: Mapped[UUID] = mapped_column(ForeignKey("products.id"))
-    product_unit_id: Mapped[UUID] = mapped_column(ForeignKey("product_units.id"))
+    product_unit_id: Mapped[UUID] = mapped_column(ForeignKey("product_units.id"), index=True)
     # Copied from the product when the order is made, so later renames do not rewrite old invoices.
     product_name: Mapped[str] = mapped_column(String(200))
     unit_name: Mapped[str] = mapped_column(String(50))
@@ -84,3 +84,4 @@ class Order(IdMixin, TenantMixin, TimestampMixin, Base):
     # Set by `service.attach_payments` before an order is shown; not stored.
     paid: Decimal = ZERO
     outstanding: Decimal | None = None
+    settled: bool = False

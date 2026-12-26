@@ -1896,6 +1896,11 @@
             "title": "Rep Id",
             "type": "string"
           },
+          "settled": {
+            "description": "A confirmed order with nothing left to pay. False for a draft or a cancelled one.",
+            "title": "Settled",
+            "type": "boolean"
+          },
           "status": {
             "$ref": "#/components/schemas/OrderStatus"
           },
@@ -1943,6 +1948,7 @@
           "total",
           "paid",
           "outstanding",
+          "settled",
           "note",
           "lines"
         ],
@@ -2093,6 +2099,11 @@
             "title": "Rep Id",
             "type": "string"
           },
+          "settled": {
+            "description": "A confirmed order with nothing left to pay. False for a draft or a cancelled one.",
+            "title": "Settled",
+            "type": "boolean"
+          },
           "status": {
             "$ref": "#/components/schemas/OrderStatus"
           },
@@ -2140,6 +2151,7 @@
           "total",
           "paid",
           "outstanding",
+          "settled",
           "note"
         ],
         "title": "OrderSummary",
@@ -3736,12 +3748,18 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "sold": {
+            "description": "True once any order has used this pack. From then on its size cannot change and it cannot be removed; it can still be renamed, and left without a price to stop selling it.",
+            "title": "Sold",
+            "type": "boolean"
           }
         },
         "required": [
           "id",
           "name",
-          "factor"
+          "factor",
+          "sold"
         ],
         "title": "ProductUnitRead",
         "type": "object"

@@ -200,6 +200,7 @@ def attach_payments(session: Session, orders: Iterable[Order]) -> None:
         order.paid = paid.get(order.id, ZERO)
         confirmed = order.status == OrderStatus.CONFIRMED
         order.outstanding = order.total - order.paid if confirmed else None
+        order.settled = order.outstanding is not None and order.outstanding <= ZERO
 
 
 def _credited_rep(session: Session, user: User, rep_id: UUID | None) -> User:

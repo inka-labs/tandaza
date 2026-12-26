@@ -61,6 +61,10 @@ class ProductUnitRead(ReadSchema):
     id: UUID
     name: str
     factor: QuantityOut
+    sold: bool = Field(
+        description="True once any order has used this pack. From then on its size cannot change and "
+        "it cannot be removed; it can still be renamed, and left without a price to stop selling it."
+    )
 
 
 class ProductUnitInput(Schema):

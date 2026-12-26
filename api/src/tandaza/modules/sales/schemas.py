@@ -112,6 +112,9 @@ class OrderSummary(ReadSchema):
     outstanding: MoneyOut | None = Field(
         description="Total minus paid for a confirmed order; null for a draft or a cancelled one"
     )
+    settled: bool = Field(
+        description="A confirmed order with nothing left to pay. False for a draft or a cancelled one."
+    )
     note: str | None
 
 

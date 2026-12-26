@@ -10,4 +10,6 @@ export interface ProductUnitRead {
   factor: string;
   id: string;
   name: string;
+  /** True once any order has used this pack. From then on its size cannot change and it cannot be removed; it can still be renamed, and left without a price to stop selling it. */
+  sold: boolean;
 }

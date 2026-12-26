@@ -34,6 +34,8 @@ export interface OrderRead {
   price_list_id: string;
   rep: UserRef;
   rep_id: string;
+  /** A confirmed order with nothing left to pay. False for a draft or a cancelled one. */
+  settled: boolean;
   status: OrderStatus;
   subtotal: string;
   tax_total: string;
