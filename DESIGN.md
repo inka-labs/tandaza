@@ -104,7 +104,6 @@ components:
   bar:
     backgroundColor: "{colors.carbon}"
     textColor: "{colors.page}"
-    height: "64px"
   bar-section:
     textColor: "{colors.carbon-soft}"
     typography: "{typography.body}"
@@ -157,6 +156,8 @@ components:
     height: "40px"
   button-on-carbon-hover:
     backgroundColor: "{colors.carbon-wash}"
+  button-on-carbon-active:
+    backgroundColor: "{colors.carbon-soft}"
   button-small:
     padding: "0 12px"
     height: "32px"
@@ -175,6 +176,15 @@ components:
     backgroundColor: "{colors.page}"
     rounded: "{rounded.lg}"
     padding: "16px"
+  notice:
+    backgroundColor: "{colors.page}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.lg}"
+    padding: "12px 16px"
+  refusal:
+    textColor: "{colors.ink-red}"
+  text-link:
+    textColor: "{colors.carbon}"
   table-heading:
     textColor: "{colors.ink}"
     typography: "{typography.label}"
@@ -233,7 +243,7 @@ Motion marks a decision. A stamp presses in once when the person has just confir
 - Copy tints that send a row to a desk: white for sales, pink for accounts, yellow for stores.
 - State as a stamp: violet confirmed, green settled, red rejected or low, dashed for not yet, struck through for withdrawn.
 - One face family: Atkinson Hyperlegible Next, with its Mono for figures.
-- Names are never cut short; a row grows instead.
+- Nothing is cut short with an ellipsis; what holds a name grows instead.
 
 ## Colors
 
@@ -242,7 +252,7 @@ A printed book's palette: one carbon blue, a paper white, one red for the printe
 ### Primary
 - **Carbon** (#1f2552): the bar across the top, the primary button, links, the focus ring, the caret and checked controls.
 - **Carbon Deep** (#151a3d): the primary button under the pointer; at 45 percent, the veil behind a dialog or the menu sheet.
-- **Carbon Soft** (#c9cce8): secondary text on carbon (sections not in view, the company's name, the person's role), and the resting underline of a link. Tinted from carbon, never grey.
+- **Carbon Soft** (#c9cce8): secondary text on carbon (sections not in view, the company's name, the person's role), the resting underline of a link, and the bar's own button while pressed. Tinted from carbon, never grey.
 - **Carbon Line** (#8088be): the edge of things on the bar: the search field and the divider before the company's name. 4.3:1 against the bar, so the field's edge can be seen.
 - **Carbon Field** (#2a3266): the ground of the search field on the bar, and what a bar control shows under the pointer.
 - **Carbon Wash** (#eceef8): the faintest carbon: the page in view in the narrow menu, the highlighted item of a menu or picker, a quiet button under the pointer.
@@ -288,10 +298,10 @@ A printed book's palette: one carbon blue, a paper white, one red for the printe
 - **Wordmark** (800, 1.25rem, +0.01em): "Tandaza" on the carbon bar. Type only; there is no logo.
 - **Headline** (700, 1.75rem, line-height 2.1rem, -0.01em): the page's name, one per page. A document's page writes its number in serial red inside it. A long title breaks anywhere before it widens the page.
 - **Title** (700, 1.0625rem, line-height 1.5rem): the heading of a panel or of a group of fields. Dialog titles and the headings of full-page messages step up to 1.25rem.
-- **Body** (400, 0.9375rem, line-height 1.45rem): everything else. 600 for links, buttons and field labels; 500 for a value beside its label. Prose is held to 60 to 68ch.
+- **Body** (400, 0.9375rem, line-height 1.45rem): everything else. 600 for links, buttons and field labels (700 for a link that names what is in view); 500 for a value beside its label. Prose is held to 60 to 68ch.
 - **Label** (700, 0.875rem, line-height 1.3rem): column headings, in sentence case.
 - **Note** (400, 0.875rem, second ink): hints, the line under a figure, the quiet line beside a page's name. The smallest running text is 0.75rem, used for the person's role on the bar.
-- **Figure** (mono, 400, tabular, -0.01em): money, quantities, dates and clock times, right-aligned in tables. The foot of the day's page sets its three figures at 1.75rem and 600 (1.25rem on a narrow screen).
+- **Figure** (mono, 400, tabular, -0.01em): money, quantities, dates and clock times, right-aligned in tables. The foot of the day's page sets its three figures at 1.75rem and 600 (1.25rem on a narrow screen). The total that closes a document is 1.0625rem at 700; a total over a list is 1.0625rem at 600.
 - **Stamp** (700, 0.75rem, +0.1em, capitals) and **Large Stamp** (800, 2rem, +0.14em, capitals; its date-and-name line is mono, 800, 0.875rem, +0.12em).
 
 ### Named Rules
@@ -307,12 +317,14 @@ One centred column up to 1440px wide with 16px gutters (24px from 640px), shared
 
 A page is a heading row (name, a quiet line beside it, actions at the right) over white panels. Panels sit side by side or stacked, 24px apart, and are never nested. Where a page has a main panel and a side column, the split is unequal with the main panel on the left: 1.8 to 1 on Today from 1120px, 1.4 to 1 on a customer from 1280px.
 
-The bar is 56px tall (64px from 640px) and stays at the top as the page scrolls. A section with more than one page shows its pages as a row of tabs on white directly under the bar. Three widths are named for the bar: the sections fit from 1120px, the company's name joins at 1280px, and the person's name replaces their initials at 1360px. Under 1120px the sections move into a 320px menu sheet from the right, which lists every page one tap away; under 768px the search field moves there too.
+The bar stays at the top as the page scrolls. It has no fixed height: it is 56px at the least (64px from 640px) and grows when a long company name or a long person's name runs onto a second line. The company's name is held between 80px and 224px wide and the person's name and role to 160px, and both wrap within that; neither is cut. When the bar is full the search field gives way first, from 256px down to 240px and no narrower, and only then does the company's name narrow. The bar shown before anyone is signed in carries only the name and is a fixed 56px (64px from 640px).
+
+A section with more than one page shows its pages as a row of tabs on white directly under the bar. Three widths are named for the bar: the sections fit from 1120px, the company's name joins at 1280px, and the person's name replaces their initials at 1440px, which is as wide as the bar ever gets. Under 1120px the sections move into a 320px menu sheet from the right, which lists every page one tap away; under 768px the search field moves there too.
 
 Tables answer the width rather than scroll. Under 768px only the columns marked essential stay (two, or three slim ones), and others either become a second line under an essential column or are dropped; the filters fold behind a "Filters" button while the search box stays. Columns that are only good to know appear from 1280px.
 
 ### Named Rules
-**The Whole Name Rule.** A table never cuts a name short. The column that fills the space wraps onto a second line, because names here end in what tells them apart. Rows are 48px at the least and grow when a name wraps.
+**The Whole Name Rule.** Nothing is cut short with an ellipsis: not in a table, a picker, a menu or the bar. A name that does not fit runs onto a second line and what holds it grows, because names here end in what tells them apart. In a table the column that fills the space wraps and every other cell stays on one line; rows are 48px at the least and grow when a name wraps. A picker's face and its options, a menu's heading, and the company's and the person's names on the bar wrap the same way. A name may be held to a width only where it wraps within it.
 
 ## Elevation & Depth
 
@@ -331,7 +343,7 @@ Lightly eased corners on a ruled page: 4px for stamps and small marks, 6px for c
 The section in view on the bar is marked by a 3px white line under its name; the page in view in the tabs by a 2px carbon line.
 
 ### Named Rules
-**The Ruled Off Rule.** The double rule (3px, ink) means one thing: ruled off. It runs across the head of a page (the day's total, the sign-in page) and under the figure that is the result of a sum. A refusal is red ink over a single red rule.
+**The Ruled Off Rule.** The double rule (3px, ink) means one thing: ruled off. It runs across the head of a page (the day's total, the sign-in page) and under the figure that is the result of a sum (the day's result, the total that closes a document). A total is not ruled off until its figure is there. A refusal is red ink over a single red rule.
 
 **The One Turn Rule.** The large stamp is set 2 degrees off straight. Nothing else on any screen is set at an angle.
 
@@ -345,7 +357,7 @@ Plain, native and exact. Each control is the platform's own element with the sys
 - **Secondary (the default):** white with the edge colour around it; the hover ground under the pointer, the rule colour when pressed.
 - **Quiet:** carbon words with a soft underline and no box; a carbon wash under the pointer. A way out, or a minor action beside a primary one.
 - **Danger:** white with red ink for words and edge; the red wash under the pointer. Something that undoes or refuses.
-- **On carbon:** white with carbon words: the bar's own primary action ("New sale").
+- **On carbon:** white with carbon words: the bar's own primary action ("New sale"). A carbon wash under the pointer, carbon soft when pressed.
 - **States:** colour changes over 150ms. Disabled is 55 percent. A busy button shows a small turning spinner in place of its icon and takes no more presses.
 
 ### Stamps
@@ -369,21 +381,34 @@ The signature. The word in spaced capitals inside an outline, in that state's in
 - **Loading:** grey bars in the shape of the rows to come, pulsing; rows already shown stay at 60 percent while the next arrive.
 - **Under the table:** a pager that says which span is in view ("Showing 1 to 10 of 104 documents") with small Previous and Next buttons.
 - **A total:** figures under a double rule across the head of their own page, with the result of the sum ruled off underneath.
+- **Totals over a list:** a row along the top of the list's panel, above the table, with a hairline under it: each label at 0.875rem in second ink over its figure at 1.0625rem and 600.
+
+### Sums
+The figures that close a document (subtotal, tax, total), one to a line, held to 24rem wide with 4px between lines. The label is on the left in second ink; the figure is on the right at weight 500. The total is 1.0625rem at 700 with the double rule (3px, ink) under it. A figure that is not there yet shows a dash in the mono face in second ink, and a total with no figure is not ruled off.
 
 ### Inputs / Fields
 - **Style:** 40px tall, white, the edge colour around it, 6px corners, 12px sides. The label sits above at weight 600; a field that is not needed says "optional" after its label. Hints go under the control. Money, quantity and date fields are in the mono face; money and quantities are right-aligned.
 - **Hover / Focus:** the edge darkens to second ink under the pointer; focus is the one carbon ring.
 - **Error:** the edge turns red ink, the ground the red wash, and the server's words sit under the field in red ink at weight 500. A message with no field to sit beside goes at the top of the form in red ink over a single red rule.
 - **Disabled:** the hover ground with second-ink text.
+- **Picker:** for a choice from a list too long to load whole. Its face has a text field's edge, ground and states, is 40px at the least with 6px above and below its words, and grows when a long name runs onto a second line. Its list is a floating page at least 256px wide with a 40px search field ruled off at its head and up to 256px of options. An option is 40px at the least, wraps, and can carry a second line at 0.875rem in second ink; the highlighted option has a carbon wash ground and the chosen one a carbon tick.
+
+### Refusals and notices
+- **Refusal:** the server's sentence for something it refused, where that is not beside a field: inside the dialog that asked, above a group of ticks, under a line. Red ink at weight 600 over one 1px red rule with 8px between them, the same as the top of a form. A small form, for under a line of a table or a row of a form, is 0.875rem at 500 with no rule, the size of a field's own message.
+- **Notice:** something true about the page that is not a failure. A white box with a 1px hairline in the rule colour, 8px corners, 16px sides and 12px above and below, in plain ink, with 20px under it. It is not red and carries no icon.
+- **Something could not be loaded:** the server's sentence in red ink at weight 600, centred and held to 28rem, over a small "Try again" button. The button is left out when the server refused the request (a 4xx), because asking again would be refused the same way.
 
 ### Navigation
-- **The bar:** carbon, with the name, the company, the sections, a search field (carbon field ground, carbon line edge), "New sale" and the person. Sections are weight 600 in carbon soft; white under the pointer; the one in view is white over a 3px white line.
+- **The bar:** carbon, with the name, the company, the sections, a search field (carbon field ground, carbon line edge), "New sale" and the person. Sections are weight 600 in carbon soft; white under the pointer; the one in view is white over a 3px white line. The company's name (0.875rem, carbon soft) and the person's name (0.875rem at 700) over their role (0.75rem, carbon soft) are set at a line-height of 1.25 and wrap; the bar grows to hold them.
 - **Page tabs:** on white under the bar, 44px tall, weight 600 in second ink; the page in view is ink over a 2px carbon line.
 - **Narrow:** a menu sheet lists every page at 44px a row; the page in view has a carbon wash ground and carbon words.
-- **Links in the page:** carbon at weight 600, underlined in carbon soft, the underline darkening under the pointer.
+- **Links in the page:** one look for a name or a word that leads somewhere: carbon at weight 600, underlined in carbon soft 4px under the words, the underline turning carbon under the pointer. A link that names what is in view is weight 700 over a 2px carbon underline, so the mark is not colour alone. A document number that is a link keeps the serial look; an action that changes the page is a button.
+- **The way back:** above a page's name, an arrow and a label at 0.875rem and 600 in carbon, underlined only under the pointer.
 
 ### Overlays
-A dialog is only for a decision that needs a reason or a second look; a form is a page. Dialogs, menus and pickers are white pages with a hairline edge, 8px corners and the float shadow, over a veil of carbon deep at 45 percent. They appear without animation. Messages that confirm an action sit at the bottom right, in the same dress, with a green or red mark.
+A dialog is only for a decision that needs a reason or a second look; a form is a page. Dialogs, menus and pickers' lists are white pages with a hairline edge, 8px corners and the float shadow. A dialog and the menu sheet sit over a veil of carbon deep at 45 percent; a menu and a picker's list do not. They appear without animation. Messages that confirm an action sit at the bottom right, in the same dress, with a green or red mark.
+- **Dialog:** up to 32rem wide and never nearer than 16px to the screen's edge, with 20px inside. Its title is 1.25rem at 700 with a 36px close button beside it; its buttons are at the foot, the action first. What the server refuses is said inside it as a refusal, and it stays open. When the decision can no longer be made, the close button at the head and the dialog's own buttons give way to one plain "Close" button, and the refusal stays to be read.
+- **Menu:** at least 208px wide, at most 26rem, and held inside the screen with an 8px margin on every side. Its heading is 0.875rem in second ink over a hairline and wraps anywhere. An item is weight 500 and 40px at the least with 8px above and below, so it grows when its words wrap; the highlighted item has a carbon wash ground, or red ink on the red wash for one that undoes.
 
 ### In use or switched off
 A record that is not a document (a customer, a product, a van, a person) is never stamped. It says "Active" in ink or "Switched off" in second ink, in plain words.
@@ -395,11 +420,14 @@ A record that is not a document (a customer, a product, a van, a person) is neve
 - **Do** show the state of an order or a payment, and stock running low, as a stamp, and choose its ink by what was decided: violet, green, red, dashed, struck through.
 - **Do** tint a row only by whose desk it belongs to, and only in a list that mixes desks or on a row the stores must act on.
 - **Do** let the filling column of a table wrap onto a second line, and let the row grow past 48px to hold it.
+- **Do** let whatever holds a name grow when the name wraps: a row, a picker's face, a menu, the bar.
 - **Do** keep the double rule for what is ruled off: the head of a page, and the result of a sum.
 - **Do** set money, quantities, dates and times in the mono face, right-aligned in tables, with the currency named once.
 - **Do** keep one primary button to a view, and name each button by its action in sentence case.
 - **Do** keep controls at 40px, rows at 48px or more, and text at 12px or more.
 - **Do** say every state in words as well as colour: a stamp carries its word, a refusal its sentence.
+- **Do** say a refusal in red ink (#c0281f) over one red rule wherever it is said, and say what is true but not a failure in a notice in plain ink.
+- **Do** give a link in the page the one link look: carbon at weight 600 over a carbon soft underline, and weight 700 over a 2px carbon underline when it names what is in view.
 - **Do** play the stamp's landing once, only when the person has just made the decision it records.
 
 ### Don't:
@@ -407,7 +435,8 @@ A record that is not a document (a customer, a product, a van, a person) is neve
 - **Don't** deepen a tint under the pointer, or use a deeper pink or yellow as a ground: the red and green inks fall under 4.5:1 on it.
 - **Don't** stamp a record that is switched off, or anything that is not the state of a document or stock running low. Say it in words.
 - **Don't** fill a stamp with colour, and don't make any other pill, badge or chip for a state.
-- **Don't** cut a name short with an ellipsis in a table.
+- **Don't** cut anything short with an ellipsis, anywhere: not in a table, a picker, a menu or the bar. No truncation, no line clamp, and no width on a name that it cannot wrap within.
+- **Don't** show a button that cannot work: no "Try again" after the server refused, and only "Close" in a dialog whose decision can no longer be made.
 - **Don't** set anything but the large stamp at an angle.
 - **Don't** put a shadow on anything that does not float above the page, and don't nest one panel inside another.
 - **Don't** use a colour that is not a token; Tailwind's default palette is switched off on purpose.

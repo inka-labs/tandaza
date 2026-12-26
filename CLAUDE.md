@@ -51,7 +51,13 @@ Ports: API 8810, web 8811, Postgres 5440. The browser tests use their own API on
   people and puts each of `fields` beside its input, so the sentence must make sense on a screen.
 - **A screen never adds up money or stock.** If a page needs a figure (a total over a list, what is
   left of a payment, whether stock is low), the API returns it. A total must cover the same rows the
-  list does, limited the same way for someone who sees only their own records.
+  list does, limited the same way for someone who sees only their own records, and is null when there
+  is nothing to add up.
+- **A screen never decides what is allowed either.** When a page needs to say that something cannot be
+  done and why (a role cannot be changed or removed, a user cannot be changed, a permission cannot be
+  given), the API returns the sentence in a field (`locked`, `cannot_remove`), built by the same
+  function that raises the refusal (`_role_lock`, `_role_keep`, `_user_lock`). A test checks that the
+  field and the refusal agree for every kind of caller (`tests/test_said_by_the_api.py`).
 - **Unknown query parameters are refused**, so every parameter must be declared on its route.
 - **A migration is rehearsed on a copy of the demo database before it is applied**:
   `scripts/rehearse-migration.sh` copies the database, applies the migration to the copy, compares the
@@ -68,6 +74,8 @@ The short version:
 - Screens are composed from `web/src/ui`; they do not restyle a block or build a second one.
 - `web/src/api/generated` is generated. After an API change run `make openapi`, never edit it.
 - The server validates. A form gives each field the API's name for its value and nothing more.
+- `web/src/test/rules.test.ts` reads every area's source for the rules a type-checker cannot see (a
+  refresh by hand, a hand-built link or alert, a name cut short, a sign read, arithmetic on a figure).
 - The design is recorded in `PRODUCT.md` and `DESIGN.md`. A document's state is a stamp; nothing else is.
 
 ## Conventions
