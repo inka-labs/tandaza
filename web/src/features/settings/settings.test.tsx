@@ -1,0 +1,504 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import type { PermissionInfo, RoleRead, UserRead } from "@/api/generated/model";
+import { mockApi, refusal, renderPage } from "@/test/app";
+import { notify } from "@/ui";
+import SettingsRoutes from "./routes";
+
+const VIEW = ["users.view"];
+const MANAGE = ["users.view", "users.manage", "roles.manage"];
+
+const ME = "00000000-0000-4000-8000-0000000000a1";
+const REP_ROLE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
+const ADMIN_ROLE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2";
+const OWN_ROLE = "00000000-0000-4000-8000-0000000000r1";
+const WAMBUI = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1";
+
+const page = <Row,>(items: Row[], total = items.length) => ({ items, total, limit: 25, offset: 0 });
+
+const wambui: UserRead = {
+  id: WAMBUI,
+  email: "wambui@demo.example.com",
+  full_name: "Wambui Kamau",
+  phone: "0712 345 678",
+  role_id: REP_ROLE,
+  role: { id: REP_ROLE, name: "Sales Rep" },
+  is_active: true,
+  editable: true,
+};
+const boss: UserRead = {
+  ...wambui,
+  id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2",
+  full_name: "Boss Owner",
+  email: "boss@demo.example.com",
+  role_id: ADMIN_ROLE,
+  role: { id: ADMIN_ROLE, name: "Administrator" },
+  editable: false,
+};
+const me: UserRead = {
+  ...wambui,
+  id: ME,
+  full_name: "Achieng Otieno",
+  email: "achieng@demo.example.com",
+  role_id: OWN_ROLE,
+  role: { id: OWN_ROLE, name: "Supervisor" },
+};
+
+const role = (id: string, name: string, permissions: string[], extra: Partial<RoleRead> = {}) =>
+  ({ id, name, permissions, assignable: true, users: 1, ...extra }) as RoleRead;
+const rep = role(REP_ROLE, "Sales Rep", ["orders.view", "orders.create"]);
+const admin = role(ADMIN_ROLE, "Administrator", [], { assignable: false });
+
+const PERMISSIONS: PermissionInfo[] = [
+  {
+    code: "users.view",
+    group: "People",
+    label: "See users and roles",
+    description: "Open the list.",
+    requires: [],
+  },
+  {
+    code: "users.manage",
+    group: "People",
+    label: "Add and change users",
+    description: "Add users.",
+    requires: ["users.view"],
+  },
+  { code: "orders.view", group: "Sales", label: "See own orders", description: "Own.", requires: [] },
+  {
+    code: "orders.create",
+    group: "Sales",
+    label: "Make sales",
+    description: "Create.",
+    requires: ["orders.view"],
+  },
+] as PermissionInfo[];
+const lookups = {
+  "GET /api/v1/roles": () => [rep, admin],
+  "GET /api/v1/roles/permissions": () => PERMISSIONS,
+};
+
+function open(path: string, permissions: string[]) {
+  return renderPage(<SettingsRoutes />, { path, route: "/settings/*", permissions });
+}
+const noAccess = () => screen.findByRole("heading", { name: "Your role cannot open this page" });
+
+describe("the list of users", () => {
+  it("asks the API for what the address says", async () => {
+    const api = mockApi({ ...lookups, "GET /api/v1/users": () => page([wambui], 60) });
+    open(`/settings/users?q=wam&role=${REP_ROLE}&state=off&page=2`, VIEW);
+    await screen.findByText("Wambui Kamau");
+    expect(Object.fromEntries(api.to("GET /api/v1/users")[0]?.url.searchParams ?? [])).toEqual({
+      q: "wam",
+      role_id: REP_ROLE,
+      is_active: "false",
+      limit: "25",
+      offset: "25",
+    });
+  });
+
+  it("shows active users unless asked otherwise, and never sends what could not be an id", async () => {
+    const api = mockApi({ ...lookups, "GET /api/v1/users": () => page([wambui]) });
+    open("/settings/users?role=half-a-link", VIEW);
+    await screen.findByText("Wambui Kamau");
+    expect(Object.fromEntries(api.to("GET /api/v1/users")[0]?.url.searchParams ?? [])).toEqual({
+      is_active: "true",
+      limit: "25",
+      offset: "0",
+    });
+  });
+
+  it("links a name to its edit page only for someone who manages users and a user the API says may be changed", async () => {
+    mockApi({ ...lookups, "GET /api/v1/users": () => page([wambui, boss, me]) });
+    open("/settings/users", MANAGE);
+    expect(await screen.findByRole("link", { name: "Wambui Kamau" })).toHaveAttribute(
+      "href",
+      `/settings/users/${WAMBUI}/edit`,
+    );
+    expect(screen.queryByRole("link", { name: "Boss Owner" })).not.toBeInTheDocument();
+    expect(screen.getByText("Boss Owner")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Achieng Otieno/ })).toHaveTextContent("(you)");
+    expect(screen.getByRole("link", { name: "Add user" })).toBeInTheDocument();
+  });
+
+  it("lets a role that may only look look, with no way to change", async () => {
+    mockApi({ ...lookups, "GET /api/v1/users": () => page([wambui]) });
+    open("/settings/users", VIEW);
+    expect(await screen.findByText("Wambui Kamau")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Wambui Kamau" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Add user" })).not.toBeInTheDocument();
+  });
+
+  it("says when nothing matches, and when the API failed", async () => {
+    mockApi({ ...lookups, "GET /api/v1/users": () => page([]) });
+    const first = open("/settings/users?q=zzz", VIEW);
+    expect(await screen.findByText("No users found")).toBeInTheDocument();
+    first.unmount();
+
+    mockApi({ ...lookups, "GET /api/v1/users": () => refusal(500, "server_error", "Something broke.") });
+    open("/settings/users", VIEW);
+    expect(await screen.findByText("Something broke.")).toBeInTheDocument();
+  });
+
+  it("is not shown, and asks the API for nothing, to a role that may not see users", async () => {
+    const api = mockApi({});
+    open("/settings/users", []);
+    expect(await noAccess()).toBeInTheDocument();
+    expect(api.calls).toHaveLength(0);
+  });
+});
+
+describe("adding a user", () => {
+  it("offers only the roles the API says may be given, and sends what was typed", async () => {
+    const api = mockApi({
+      ...lookups,
+      "POST /api/v1/users": () => wambui,
+      "GET /api/v1/users": () => page([]),
+    });
+    const { router } = open("/settings/users/new", MANAGE);
+
+    await userEvent.type(await screen.findByLabelText("Full name"), "  Wambui Kamau ");
+    await userEvent.type(screen.getByLabelText("Email"), "wambui@demo.example.com");
+    await userEvent.type(screen.getByLabelText(/^Password/), "a-long-password");
+    const choices = within(screen.getByLabelText("Role"))
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+    expect(choices).toEqual(["Choose a role", "Sales Rep"]);
+    await userEvent.selectOptions(screen.getByLabelText("Role"), "Sales Rep");
+    await userEvent.click(screen.getByRole("button", { name: "Add user" }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/settings/users"));
+    // The phone was left empty, so it is not sent at all.
+    expect(api.to("POST /api/v1/users")[0]?.body).toEqual({
+      full_name: "Wambui Kamau",
+      email: "wambui@demo.example.com",
+      password: "a-long-password",
+      role_id: REP_ROLE,
+    });
+  });
+
+  it("shows what the API says beside the field, and keeps what was typed", async () => {
+    mockApi({
+      ...lookups,
+      "POST /api/v1/users": () =>
+        refusal(409, "already_exists", "Another user already has this email.", [
+          { field: "email", message: "Another user already has this email." },
+        ]),
+    });
+    open("/settings/users/new", MANAGE);
+    await userEvent.type(await screen.findByLabelText("Full name"), "Wambui Kamau");
+    await userEvent.type(screen.getByLabelText("Email"), "wambui@demo.example.com");
+    await userEvent.type(screen.getByLabelText(/^Password/), "a-long-password");
+    await userEvent.selectOptions(screen.getByLabelText("Role"), "Sales Rep");
+    await userEvent.click(screen.getByRole("button", { name: "Add user" }));
+
+    const email = screen.getByLabelText("Email");
+    await waitFor(() => expect(email).toHaveAccessibleDescription(/Another user already has this email\./));
+    expect(email).toHaveFocus();
+    expect(screen.getByLabelText("Full name")).toHaveValue("Wambui Kamau");
+    expect(screen.getByLabelText(/^Password/)).toHaveValue("a-long-password");
+  });
+
+  it("is a page a role without the permission cannot open", async () => {
+    const api = mockApi({});
+    open("/settings/users/new", VIEW);
+    expect(await noAccess()).toBeInTheDocument();
+    expect(api.calls).toHaveLength(0);
+  });
+});
+
+describe("changing a user", () => {
+  const routes = { ...lookups, [`GET /api/v1/users/${WAMBUI}`]: () => wambui };
+
+  it("sends only what changed, clears a phone with null and leaves a blank password out", async () => {
+    const api = mockApi({ ...routes, [`PATCH /api/v1/users/${WAMBUI}`]: () => wambui });
+    const { router } = open(`/settings/users/${WAMBUI}/edit`, MANAGE);
+
+    const phone = await screen.findByLabelText(/^Phone/);
+    expect(screen.getByLabelText("Full name")).toHaveValue("Wambui Kamau");
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    await userEvent.clear(phone);
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/settings/users"));
+    expect(api.to(`PATCH /api/v1/users/${WAMBUI}`)[0]?.body).toEqual({ phone: null });
+  });
+
+  it("sends a new password when one is typed", async () => {
+    const api = mockApi({ ...routes, [`PATCH /api/v1/users/${WAMBUI}`]: () => wambui });
+    open(`/settings/users/${WAMBUI}/edit`, MANAGE);
+    await userEvent.type(await screen.findByLabelText(/^New password/), "another-long-one");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(api.to(`PATCH /api/v1/users/${WAMBUI}`)[0]?.body).toEqual({ password: "another-long-one" }),
+    );
+  });
+
+  it("switches a user off after a second look, and shows the API's sentence if it refuses", async () => {
+    let refuse = true;
+    const api = mockApi({
+      ...routes,
+      [`PATCH /api/v1/users/${WAMBUI}`]: () =>
+        refuse
+          ? refusal(403, "user_above_own", "You cannot change a user whose role allows more than your own.")
+          : wambui,
+    });
+    open(`/settings/users/${WAMBUI}/edit`, MANAGE);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Switch off user" }));
+    const dialog = await screen.findByRole("dialog", { name: "Switch off Wambui Kamau?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Switch off user" }));
+    expect(
+      await within(dialog).findByText(/cannot change a user whose role allows more/),
+    ).toBeInTheDocument();
+    expect(api.to(`PATCH /api/v1/users/${WAMBUI}`)[0]?.body).toEqual({ is_active: false });
+
+    refuse = false;
+    await userEvent.click(within(dialog).getByRole("button", { name: "Switch off user" }));
+    await waitFor(() => expect(api.to(`PATCH /api/v1/users/${WAMBUI}`)).toHaveLength(2));
+  });
+
+  it("offers to switch a switched-off user on, with no second look", async () => {
+    const api = mockApi({
+      ...lookups,
+      [`GET /api/v1/users/${WAMBUI}`]: () => ({ ...wambui, is_active: false }),
+      [`PATCH /api/v1/users/${WAMBUI}`]: () => wambui,
+    });
+    open(`/settings/users/${WAMBUI}/edit`, MANAGE);
+    await userEvent.click(await screen.findByRole("button", { name: "Switch on user" }));
+    await waitFor(() =>
+      expect(api.to(`PATCH /api/v1/users/${WAMBUI}`)[0]?.body).toEqual({ is_active: true }),
+    );
+    expect(screen.queryByRole("button", { name: "Switch off user" })).not.toBeInTheDocument();
+  });
+
+  it("gives a person's own record no role, no switch-off and no password", async () => {
+    mockApi({ ...lookups, [`GET /api/v1/users/${ME}`]: () => me });
+    open(`/settings/users/${ME}/edit`, MANAGE);
+    await screen.findByLabelText("Full name");
+    expect(screen.queryByLabelText("Role")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Switch off/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Account" })).toHaveAttribute("href", "/settings/account");
+  });
+
+  it("shows a user the API says may not be changed read-only, with no form", async () => {
+    mockApi({ ...lookups, [`GET /api/v1/users/${boss.id}`]: () => boss });
+    open(`/settings/users/${boss.id}/edit`, MANAGE);
+    expect(
+      await screen.findByText(/cannot change a user whose role allows more than your own/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+  });
+
+  it("says the user was not found for an id the API does not know", async () => {
+    mockApi({
+      ...lookups,
+      [`GET /api/v1/users/${WAMBUI}`]: () => refusal(404, "not_found", "User not found."),
+    });
+    open(`/settings/users/${WAMBUI}/edit`, MANAGE);
+    expect(await screen.findByRole("heading", { name: "User not found" })).toBeInTheDocument();
+  });
+});
+
+describe("the list of roles", () => {
+  it("says what each role allows, in groups, and how many people hold it", async () => {
+    mockApi({
+      "GET /api/v1/roles": () => [
+        rep,
+        role(
+          ADMIN_ROLE,
+          "Administrator",
+          PERMISSIONS.map((one) => one.code),
+        ),
+        role("cccccccc-cccc-4ccc-8ccc-ccccccccccc1", "Empty", [], { users: 0 }),
+      ],
+      "GET /api/v1/roles/permissions": () => PERMISSIONS,
+    });
+    open("/settings/roles", VIEW);
+    const row = (await screen.findByRole("link", { name: "Sales Rep" })).closest("tr");
+    if (!row) throw new Error("no row");
+    expect(within(row).getAllByText("Sales").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Everything").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Nothing").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("link", { name: "Add role" })).not.toBeInTheDocument();
+  });
+
+  it("offers Add role to a role that may change roles", async () => {
+    mockApi(lookups);
+    open("/settings/roles", MANAGE);
+    expect(await screen.findByRole("link", { name: "Add role" })).toHaveAttribute(
+      "href",
+      "/settings/roles/new",
+    );
+  });
+});
+
+describe("a role's form", () => {
+  it("ticks what a permission needs, unticks what needs it, and sends the ticks", async () => {
+    const api = mockApi({ ...lookups, "POST /api/v1/roles": () => rep });
+    const { router } = open("/settings/roles/new", [...MANAGE, "orders.view", "orders.create"]);
+
+    await userEvent.type(await screen.findByLabelText("Role name"), "Depot clerk");
+    await userEvent.click(screen.getByLabelText("Make sales"));
+    expect(screen.getByLabelText("See own orders")).toBeChecked();
+
+    await userEvent.click(screen.getByLabelText("See own orders"));
+    expect(screen.getByLabelText("Make sales")).not.toBeChecked();
+
+    await userEvent.click(screen.getByLabelText("Make sales"));
+    await userEvent.click(screen.getByRole("button", { name: "Add role" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/settings/roles"));
+    const body = api.to("POST /api/v1/roles")[0]?.body as { name: string; permissions: string[] };
+    expect(body.name).toBe("Depot clerk");
+    expect([...body.permissions].sort()).toEqual(["orders.create", "orders.view"]);
+  });
+
+  it("shows a permission the role does not itself hold as unavailable", async () => {
+    mockApi(lookups);
+    open("/settings/roles/new", MANAGE);
+    const box = await screen.findByLabelText("Make sales");
+    expect(box).toBeDisabled();
+    expect(screen.getAllByText("Your role does not include this.").length).toBeGreaterThan(0);
+  });
+
+  it("shows the API's refusal over the permissions and keeps the ticks", async () => {
+    mockApi({
+      ...lookups,
+      "POST /api/v1/roles": () =>
+        refusal(403, "permission_above_own", "You cannot give a permission you do not hold yourself (x).", [
+          { field: "permissions", message: "You cannot give a permission you do not hold yourself (x)." },
+        ]),
+    });
+    open("/settings/roles/new", MANAGE);
+    await userEvent.type(await screen.findByLabelText("Role name"), "Clerk");
+    await userEvent.click(screen.getByLabelText("See users and roles"));
+    await userEvent.click(screen.getByRole("button", { name: "Add role" }));
+    expect(
+      await screen.findByText(/You cannot give a permission you do not hold yourself/),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("See users and roles")).toBeChecked();
+  });
+
+  it("sends only what changed on a change", async () => {
+    const api = mockApi({
+      ...lookups,
+      [`GET /api/v1/roles/${REP_ROLE}`]: () => rep,
+      [`PATCH /api/v1/roles/${REP_ROLE}`]: () => rep,
+    });
+    open(`/settings/roles/${REP_ROLE}/edit`, [...MANAGE, "orders.view", "orders.create"]);
+    await userEvent.type(await screen.findByLabelText("Role name"), "s");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(api.to(`PATCH /api/v1/roles/${REP_ROLE}`)[0]?.body).toEqual({ name: "Sales Reps" }),
+    );
+  });
+
+  it("opens the Administrator role read-only, with the API's sentence and no way to save", async () => {
+    mockApi({
+      ...lookups,
+      [`GET /api/v1/roles/${ADMIN_ROLE}`]: () =>
+        role(ADMIN_ROLE, "Administrator", ["users.view"], { assignable: true }),
+    });
+    open(`/settings/roles/${ADMIN_ROLE}/edit`, MANAGE);
+    expect(
+      await screen.findByText("The Administrator role always has every permission and cannot be edited."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Role name")).not.toBeInTheDocument();
+  });
+
+  it("opens a role read-only for someone who may only look", async () => {
+    mockApi({ ...lookups, [`GET /api/v1/roles/${REP_ROLE}`]: () => rep });
+    open(`/settings/roles/${REP_ROLE}/edit`, VIEW);
+    expect(await screen.findByText("Make sales")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+  });
+
+  it("offers Remove role only for a role nobody holds, and removes it after a second look", async () => {
+    const empty = role(REP_ROLE, "Sales Rep", [], { users: 0 });
+    const api = mockApi({
+      ...lookups,
+      [`GET /api/v1/roles/${REP_ROLE}`]: () => empty,
+      [`DELETE /api/v1/roles/${REP_ROLE}`]: () => undefined,
+    });
+    const { router } = open(`/settings/roles/${REP_ROLE}/edit`, MANAGE);
+    await userEvent.click(await screen.findByRole("button", { name: "Remove role" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove role" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/settings/roles"));
+    expect(api.to(`DELETE /api/v1/roles/${REP_ROLE}`)).toHaveLength(1);
+  });
+
+  it("offers no removal for a role someone holds", async () => {
+    mockApi({ ...lookups, [`GET /api/v1/roles/${REP_ROLE}`]: () => rep });
+    open(`/settings/roles/${REP_ROLE}/edit`, MANAGE);
+    await screen.findByLabelText("Role name");
+    expect(screen.queryByRole("button", { name: "Remove role" })).not.toBeInTheDocument();
+  });
+
+  it("is a page a role without roles.manage cannot open to add", async () => {
+    const api = mockApi({});
+    open("/settings/roles/new", VIEW);
+    expect(await noAccess()).toBeInTheDocument();
+    expect(api.calls).toHaveLength(0);
+  });
+});
+
+describe("the account", () => {
+  const base = { "GET /api/v1/roles/permissions": () => PERMISSIONS };
+
+  it("changes only the name or phone that was changed", async () => {
+    const api = mockApi({ ...base, "PATCH /api/v1/auth/me": () => ({}) });
+    const done = vi.spyOn(notify, "done");
+    open("/settings/account", []);
+    const phone = await screen.findByLabelText(/^Phone/);
+    expect(screen.getByLabelText("Name")).toHaveValue("Achieng Otieno");
+    await userEvent.type(phone, "0700 000 000");
+    await userEvent.click(screen.getByRole("button", { name: "Save details" }));
+    await waitFor(() => expect(done).toHaveBeenCalledWith("Details saved"));
+    expect(api.to("PATCH /api/v1/auth/me")[0]?.body).toEqual({ phone: "0700 000 000" });
+  });
+
+  it("says what the role allows", async () => {
+    mockApi(base);
+    open("/settings/account", ["orders.view", "orders.create"]);
+    expect(await screen.findByText("See own orders, Make sales")).toBeInTheDocument();
+  });
+
+  it("keeps the person here and empties the current password when it is wrong", async () => {
+    mockApi({
+      ...base,
+      "POST /api/v1/auth/change-password": () =>
+        refusal(422, "wrong_password", "That is not your current password.", [
+          { field: "current_password", message: "That is not your current password." },
+        ]),
+    });
+    const { router } = open("/settings/account", []);
+    await userEvent.type(await screen.findByLabelText("Current password"), "wrong-one");
+    await userEvent.type(screen.getByLabelText("New password"), "a-new-long-one");
+    await userEvent.click(screen.getByRole("button", { name: "Change password" }));
+
+    const current = screen.getByLabelText("Current password");
+    await waitFor(() => expect(current).toHaveAccessibleDescription(/not your current password/));
+    expect(current).toHaveValue("");
+    expect(current).toHaveFocus();
+    expect(screen.getByLabelText("New password")).toHaveValue("a-new-long-one");
+    expect(router.state.location.pathname).toBe("/settings/account");
+  });
+
+  it("sends both passwords as typed, and says the person must sign in again", async () => {
+    const api = mockApi({ ...base, "POST /api/v1/auth/change-password": () => undefined });
+    const done = vi.spyOn(notify, "done");
+    open("/settings/account", []);
+    await userEvent.type(await screen.findByLabelText("Current password"), "the-old-one");
+    await userEvent.type(screen.getByLabelText("New password"), "a-new-long-one");
+    await userEvent.click(screen.getByRole("button", { name: "Change password" }));
+    await waitFor(() => expect(done).toHaveBeenCalledWith("Password changed. Sign in with the new one."));
+    expect(api.to("POST /api/v1/auth/change-password")[0]?.body).toEqual({
+      current_password: "the-old-one",
+      new_password: "a-new-long-one",
+    });
+  });
+});
