@@ -14,7 +14,7 @@ export interface UserRead {
   full_name: string;
   id: string;
   is_active: boolean;
-  /** Why the signed-in person cannot change this user, as a sentence to show them; null when nothing about the user stops them */
+  /** Why the signed-in person cannot change this user, as a sentence to show them; null when nothing about the user stops them. It does not cover what nobody may do to their own account (change its role, switch it off), nor whether their role lets them change users at all (users.manage, which `editable` takes in). */
   locked: string | null;
   phone: string | null;
   role: RoleRef;

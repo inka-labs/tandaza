@@ -7,6 +7,7 @@ them, so that no page compares money, reads a sign, tests a name or repeats a ru
 - why a role cannot be changed, or removed, by the person looking at it;
 - why a user cannot be changed, and which permissions the person may not give;
 - that a list with nothing to add up has no sums;
+- every refusal about a payment or a period in words a person can be shown, with no code name in it;
 - which way a stock correction goes, apart from how much;
 - that an address with a malformed id in it leads nowhere, like any other unknown address.
 """
@@ -378,3 +379,45 @@ def test_a_blank_id_in_a_form_is_a_missing_value(world: World) -> None:
     # A blank id in the address bar's query is not a form field: it stays what it is.
     query = world.admin.refused("GET", "/orders", customer_id="")
     assert query["fields"][0]["message"] == "This is not a valid id."
+
+
+def test_a_refusal_never_names_a_field_or_a_method_by_its_code(world: World) -> None:
+    """`detail` is shown to people as it is, so it is written for them: "an M-Pesa payment", never
+    "a mpesa payment"; "a date it can be banked", never "maturity_date"."""
+    order = world.rep.post("/orders", world.van_sale(world.packets("2")))  # 255.20 with tax
+    pay = {"customer_id": world.customer["id"], "amount": "100.00"}
+    one = {"order_id": order["id"], "amount": "10.00"}
+    refused = {
+        "An M-Pesa payment needs its reference.": {**pay, "method": "mpesa"},
+        "A cheque payment needs its reference.": {**pay, "method": "cheque"},
+        "A bank transfer payment needs its reference.": {**pay, "method": "bank_transfer"},
+        "Only a cheque has a date it can be banked.": {
+            **pay,
+            "method": "cash",
+            "maturity_date": "2027-01-15",
+        },
+        "The same order appears twice. Give each order one amount.": {
+            **pay,
+            "method": "cash",
+            "allocations": [one, one],
+        },
+        "The amounts set against orders add up to more than the payment.": {
+            **pay,
+            "method": "cash",
+            "allocations": [{"order_id": order["id"], "amount": "100.01"}],
+        },
+    }
+    for sentence, body in refused.items():
+        assert world.rep.refused("POST", "/payments", body)["detail"] == sentence
+    assert world.accountant.get("/payments")["total"] == 0
+
+    backwards = world.admin.refused(
+        "GET", "/inventory/movement", date_from="2026-12-20", date_to="2026-12-01"
+    )
+    assert backwards["code"] == "period_backwards"
+    assert backwards["detail"] == "The period's last day is before its first day."
+    assert backwards["fields"] == [
+        {"field": "date_to", "message": backwards["detail"], "type": "period_backwards"}
+    ]
+    # One day is a period: it ends on the day it starts.
+    assert world.admin.get("/inventory/movement", date_from="2026-12-20", date_to="2026-12-20")["total"] >= 0

@@ -84,11 +84,13 @@ class RoleRead(ReadSchema):
     )
     locked: str | None = Field(
         description="Why the signed-in person cannot change this role, as a sentence to show them; "
-        "null when nothing about the role itself stops them"
+        "null when nothing about the role itself stops them. Whether their own role lets them change "
+        "roles at all (roles.manage) is a separate matter, which a client checks for itself."
     )
     cannot_remove: str | None = Field(
         description="Why the signed-in person cannot remove this role, as a sentence to show them; "
-        "null when nothing about the role itself stops them"
+        "null when nothing about the role itself stops them. Whether their own role lets them remove "
+        "roles at all (roles.manage) is a separate matter, which a client checks for itself."
     )
     users: int = Field(description="How many users hold this role, active or not")
 
@@ -113,7 +115,8 @@ class PermissionInfo(ReadSchema):
     requires: list[Permission] = Field(description="Other permissions this one is useless without")
     locked: str | None = Field(
         description="Why the signed-in person cannot put this permission in a role, as a sentence to "
-        "show them; null when they can"
+        "show them; null when they hold it themselves. Saving a role is refused in the same words, with "
+        "the permission's label after them."
     )
 
 
@@ -128,7 +131,9 @@ class UserRead(ReadSchema):
     editable: bool = Field(description="The signed-in person may change this user")
     locked: str | None = Field(
         description="Why the signed-in person cannot change this user, as a sentence to show them; "
-        "null when nothing about the user stops them"
+        "null when nothing about the user stops them. It does not cover what nobody may do to their "
+        "own account (change its role, switch it off), nor whether their role lets them change users "
+        "at all (users.manage, which `editable` takes in)."
     )
 
 

@@ -443,7 +443,9 @@ def list_stock_movement(
 ) -> Any:
     """Opening stock, what came in, what went out and closing stock for a period."""
     if date_to < date_from:
-        raise UnprocessableError("date_to must not be before date_from.")
+        raise UnprocessableError(
+            "The period's last day is before its first day.", code="period_backwards", field="date_to"
+        )
     start, end = day_range(session, user.tenant_id, date_from, date_to)
     assert start is not None and end is not None  # noqa: S101  (both dates are required parameters)
     before = StockEntry.occurred_at < start

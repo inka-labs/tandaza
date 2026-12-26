@@ -10,10 +10,10 @@ import type { Permission } from './permission';
 export interface RoleRead {
   /** The signed-in person's role holds everything in this one, so they may give it */
   assignable: boolean;
-  /** Why the signed-in person cannot remove this role, as a sentence to show them; null when nothing about the role itself stops them */
+  /** Why the signed-in person cannot remove this role, as a sentence to show them; null when nothing about the role itself stops them. Whether their own role lets them remove roles at all (roles.manage) is a separate matter, which a client checks for itself. */
   cannot_remove: string | null;
   id: string;
-  /** Why the signed-in person cannot change this role, as a sentence to show them; null when nothing about the role itself stops them */
+  /** Why the signed-in person cannot change this role, as a sentence to show them; null when nothing about the role itself stops them. Whether their own role lets them change roles at all (roles.manage) is a separate matter, which a client checks for itself. */
   locked: string | null;
   name: string;
   permissions: Permission[];

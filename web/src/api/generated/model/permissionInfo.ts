@@ -15,7 +15,7 @@ export interface PermissionInfo {
   description: string;
   group: string;
   label: string;
-  /** Why the signed-in person cannot put this permission in a role, as a sentence to show them; null when they can */
+  /** Why the signed-in person cannot put this permission in a role, as a sentence to show them; null when they hold it themselves. Saving a role is refused in the same words, with the permission's label after them. */
   locked: string | null;
   /** Other permissions this one is useless without */
   requires: Permission[];

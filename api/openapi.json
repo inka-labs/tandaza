@@ -3241,7 +3241,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why the signed-in person cannot put this permission in a role, as a sentence to show them; null when they can",
+            "description": "Why the signed-in person cannot put this permission in a role, as a sentence to show them; null when they hold it themselves. Saving a role is refused in the same words, with the permission's label after them.",
             "title": "Locked"
           },
           "requires": {
@@ -4328,7 +4328,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why the signed-in person cannot remove this role, as a sentence to show them; null when nothing about the role itself stops them",
+            "description": "Why the signed-in person cannot remove this role, as a sentence to show them; null when nothing about the role itself stops them. Whether their own role lets them remove roles at all (roles.manage) is a separate matter, which a client checks for itself.",
             "title": "Cannot Remove"
           },
           "id": {
@@ -4345,7 +4345,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why the signed-in person cannot change this role, as a sentence to show them; null when nothing about the role itself stops them",
+            "description": "Why the signed-in person cannot change this role, as a sentence to show them; null when nothing about the role itself stops them. Whether their own role lets them change roles at all (roles.manage) is a separate matter, which a client checks for itself.",
             "title": "Locked"
           },
           "name": {
@@ -5645,7 +5645,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why the signed-in person cannot change this user, as a sentence to show them; null when nothing about the user stops them",
+            "description": "Why the signed-in person cannot change this user, as a sentence to show them; null when nothing about the user stops them. It does not cover what nobody may do to their own account (change its role, switch it off), nor whether their role lets them change users at all (users.manage, which `editable` takes in).",
             "title": "Locked"
           },
           "phone": {

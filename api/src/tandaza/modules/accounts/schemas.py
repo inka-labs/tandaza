@@ -21,6 +21,13 @@ class AllocationInput(Schema):
     amount: PositiveMoney
 
 
+_A_PAYMENT_BY = {
+    PaymentMethod.MPESA: "an M-Pesa",
+    PaymentMethod.CHEQUE: "a cheque",
+    PaymentMethod.BANK_TRANSFER: "a bank transfer",
+}
+
+
 class PaymentCreate(Schema):
     """Money collected from a customer, optionally set against specific orders."""
 
@@ -42,15 +49,16 @@ class PaymentCreate(Schema):
 
     @model_validator(mode="after")
     def check_payment(self) -> Self:
+        # Sentences a person can be shown: no field's code name and no method's code in them.
         if self.method != PaymentMethod.CASH and not self.reference:
-            raise ValueError(f"a {self.method.value} payment needs its reference")
+            raise ValueError(f"{_A_PAYMENT_BY[self.method]} payment needs its reference")
         if self.maturity_date is not None and self.method != PaymentMethod.CHEQUE:
-            raise ValueError("maturity_date applies to cheques only")
+            raise ValueError("only a cheque has a date it can be banked")
         orders = [a.order_id for a in self.allocations]
         if len(set(orders)) != len(orders):
-            raise ValueError("each order may be allocated to once")
+            raise ValueError("the same order appears twice. Give each order one amount")
         if sum((a.amount for a in self.allocations), Decimal("0")) > self.amount:
-            raise ValueError("allocations add up to more than the payment")
+            raise ValueError("the amounts set against orders add up to more than the payment")
         return self
 
 
