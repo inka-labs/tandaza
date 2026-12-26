@@ -360,3 +360,18 @@ test("an address with a malformed id shows the not-found page, not an error", as
   await page.goto("/geography/routes/abc/edit");
   await expect(page.getByRole("heading", { name: "Route not found" })).toBeVisible();
 });
+
+test("an address that does not fit shows the lists unfiltered, with no error", async ({
+  page,
+  api,
+  signIn,
+}) => {
+  await region(api);
+  await signIn(`/geography?q=${"x".repeat(150)}&state=whenever&rep=zzz&region=half-a-link`);
+
+  await expect(page.getByRole("table", { name: "Regions" }).getByRole("link").first()).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByLabel("Show")).toHaveValue("active");
+  await expect(page.getByLabel("Rep")).toHaveValue("");
+  await expect(page.getByRole("heading", { name: "Routes", exact: true })).toBeVisible();
+});

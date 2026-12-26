@@ -143,12 +143,22 @@ function RouteForm({
   const create = useCreateRoute();
   const update = useUpdateRoute();
   const form = useForm<Values>({
-    defaultValues: {
-      territory,
-      name: route?.name ?? "",
-      rep: route?.assigned_user ? { id: route.assigned_user.id, label: route.assigned_user.full_name } : null,
-      is_active: route?.is_active ?? true,
-    },
+    defaultValues: { territory, name: "", rep: null, is_active: true },
+    // When the route is read again (after a refusal, for one) the fields follow it, except where the
+    // person has typed.
+    ...(route
+      ? {
+          values: {
+            territory,
+            name: route.name,
+            rep: route.assigned_user
+              ? { id: route.assigned_user.id, label: route.assigned_user.full_name }
+              : null,
+            is_active: route.is_active,
+          },
+        }
+      : {}),
+    resetOptions: { keepDirtyValues: true },
   });
 
   // Read while drawing, so the form keeps track of what has been changed.

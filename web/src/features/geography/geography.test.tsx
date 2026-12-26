@@ -124,6 +124,16 @@ describe("the page of regions, territories and routes", () => {
     expect(table.getAllByText("Nairobi")).toHaveLength(6);
   });
 
+  it("puts each territory's region under its name, for a phone", async () => {
+    mockApi(listing);
+    open("/geography", VIEW);
+    const table = within(await screen.findByRole("table", { name: "Territories" }));
+    await table.findByText("Westlands");
+
+    // Once as a column, once as the line under the name.
+    expect(table.getAllByText("Nairobi")).toHaveLength(2);
+  });
+
   it("keeps the route search and the rep inside the Routes panel", async () => {
     mockApi(listing);
     open("/geography", VIEW);
@@ -187,6 +197,43 @@ describe("the page of regions, territories and routes", () => {
     const to = new URL(link.getAttribute("href") ?? "", "http://x");
     expect(to.pathname).toBe("/geography");
     expect(Object.fromEntries(to.searchParams)).toEqual({ region: NAIROBI.id, rep: KAMAU, state: "all" });
+  });
+
+  it("drops the territories' page number when a territory is chosen, from the territories or from a route", async () => {
+    mockApi(listing);
+    open(`/geography?territory_page=2&region_page=3&page=2`, VIEW);
+    const territories = within(await screen.findByRole("table", { name: "Territories" }));
+    const routes = within(await screen.findByRole("table", { name: "Routes" }));
+
+    for (const link of [
+      await territories.findByRole("link", { name: "Westlands" }),
+      ...(await routes.findAllByRole("link", { name: "Westlands" })),
+    ]) {
+      const to = new URL(link.getAttribute("href") ?? "", "http://x");
+      expect(Object.fromEntries(to.searchParams)).toEqual({
+        region: NAIROBI.id,
+        territory: WESTLANDS.id,
+        region_page: "3",
+      });
+    }
+  });
+
+  it("treats a state, a rep, a territory or a search that does not fit as not set", async () => {
+    const api = mockApi(listing);
+    open(`/geography?state=whenever&rep=zzz&territory=abc&q=${"x".repeat(101)}`, VIEW);
+    await screen.findByText("Kangemi");
+
+    for (const route of ["regions", "territories", "routes"]) {
+      expect(asked(api, `GET /api/v1/geography/${route}`)).toMatchObject({ is_active: "true" });
+    }
+    expect(asked(api, "GET /api/v1/geography/routes")).not.toHaveProperty("q");
+    expect(asked(api, "GET /api/v1/geography/routes")).not.toHaveProperty("assigned_user_id");
+    // A territory that could not be one names nothing: no route is asked for by it, and nothing
+    // reads it (the mock would fail the test by name if anything asked for territories/abc).
+    expect(asked(api, "GET /api/v1/geography/routes")).not.toHaveProperty("territory_id");
+    expect(screen.getByLabelText("Show")).toHaveValue("active");
+    expect(screen.getByLabelText("Rep")).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
   });
 
   it("marks the chosen region in words a screen reader gets, not by colour alone", async () => {
@@ -459,6 +506,28 @@ describe("changing a region", () => {
     );
   });
 
+  it("follows the record when it is read again after a refusal, except where the person typed", async () => {
+    let reads = 0;
+    mockApi({
+      [`GET /api/v1/geography/regions/${NAIROBI.id}`]: () =>
+        ++reads === 1 ? NAIROBI : { ...NAIROBI, is_active: false },
+      [`PATCH /api/v1/geography/regions/${NAIROBI.id}`]: () =>
+        refusal(409, "already_exists", "Another region already has this name.", [
+          { field: "name", message: "Another region already has this name." },
+        ]),
+    });
+    open(`/geography/regions/${NAIROBI.id}/edit`, MANAGE);
+
+    const name = await screen.findByLabelText("Name");
+    expect(screen.getByLabelText("Active")).toBeChecked();
+    await userEvent.clear(name);
+    await userEvent.type(name, "Kiambu");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(screen.getByLabelText("Active")).not.toBeChecked());
+    expect(screen.getByLabelText("Name")).toHaveValue("Kiambu");
+  });
+
   it("says the region was not found for an id the API does not know", async () => {
     mockApi({
       [`GET /api/v1/geography/regions/${NAIROBI.id}`]: () => refusal(404, "not_found", "Region not found."),
@@ -499,6 +568,28 @@ describe("changing a territory", () => {
       expect(router.state.location.search).toBe(`?region=${NAIROBI.id}&territory=${WESTLANDS.id}`),
     );
     expect(api.calls.filter((call) => call.method !== "GET")).toHaveLength(0);
+  });
+
+  it("follows the record when it is read again after a refusal, except where the person typed", async () => {
+    let reads = 0;
+    mockApi({
+      ...regions,
+      [territoryAt]: () => (++reads === 1 ? WESTLANDS : { ...WESTLANDS, is_active: false }),
+      [patchAt]: () =>
+        refusal(409, "already_exists", "Another territory already has this name.", [
+          { field: "name", message: "Another territory already has this name." },
+        ]),
+    });
+    open(`/geography/territories/${WESTLANDS.id}/edit`, MANAGE);
+
+    const name = await screen.findByLabelText("Name");
+    expect(screen.getByLabelText("Active")).toBeChecked();
+    await userEvent.clear(name);
+    await userEvent.type(name, "Karen");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(screen.getByLabelText("Active")).not.toBeChecked());
+    expect(screen.getByLabelText("Name")).toHaveValue("Karen");
   });
 
   it("says the territory was not found for an id the API does not know", async () => {
@@ -558,14 +649,43 @@ describe("adding a territory", () => {
     await waitFor(() => expect(api.to("GET /api/v1/geography/regions").length).toBeGreaterThan(1));
   });
 
-  it("keeps the form working when the regions cannot be read, and says so beside the field", async () => {
-    mockApi({ "GET /api/v1/geography/regions": () => refusal(500, "server_error", "Broken.") });
+  it("keeps the form working when the regions cannot be read, says which list it was, and asks again", async () => {
+    let fail = true;
+    const api = mockApi({
+      "GET /api/v1/geography/regions": () =>
+        fail ? refusal(500, "server_error", "The server had a problem.") : page([NAIROBI]),
+    });
     open("/geography/territories/new", MANAGE);
 
-    expect(await screen.findByText("The regions could not be loaded.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add territory" })).toBeDisabled();
+    // What could not be loaded, then what the API said about it, under the field it is for.
+    const said = await screen.findByRole("alert");
+    expect(said).toHaveTextContent("The regions could not be loaded. The server had a problem.");
     expect(screen.getByLabelText("Name")).toBeEnabled();
+
+    fail = false;
+    await userEvent.click(within(said).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("option", { name: "Nairobi" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(api.to("GET /api/v1/geography/regions")).toHaveLength(2);
+  });
+
+  it("offers no way to ask again for regions the API refused, which it would refuse again", async () => {
+    mockApi({
+      "GET /api/v1/geography/regions": () => refusal(403, "forbidden", "Your role does not allow this."),
+    });
+    open("/geography/territories/new", MANAGE);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The regions could not be loaded. Your role does not allow this.",
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  it("does not disable Add territory on a rule of its own when the regions cannot be read", async () => {
+    mockApi({ "GET /api/v1/geography/regions": () => refusal(500, "server_error", "Broken.") });
+    open("/geography/territories/new", MANAGE);
+    await screen.findByText("The regions could not be loaded. Broken.");
+
+    expect(screen.getByRole("button", { name: "Add territory" })).toBeEnabled();
   });
 
   it("offers a territory's own region even when it has since been switched off", async () => {
@@ -673,6 +793,28 @@ describe("adding and changing a route", () => {
     expect(api.to(`PATCH /api/v1/geography/routes/${kangemi.id}`)[0]?.body).toEqual({
       name: "Kangemi North",
     });
+  });
+
+  it("follows the record when it is read again after a refusal, except where the person typed", async () => {
+    let reads = 0;
+    mockApi({
+      [`GET /api/v1/geography/routes/${kangemi.id}`]: () =>
+        ++reads === 1 ? kangemi : { ...kangemi, assigned_user: null, assigned_user_id: null },
+      [`PATCH /api/v1/geography/routes/${kangemi.id}`]: () =>
+        refusal(409, "already_exists", "Another route already has this name.", [
+          { field: "name", message: "Another route already has this name." },
+        ]),
+    });
+    open(`/geography/routes/${kangemi.id}/edit`, MANAGE);
+
+    const name = await screen.findByLabelText("Name");
+    expect(screen.getByLabelText(/^Rep/)).toHaveTextContent("Mwende Mutua");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Karen");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(screen.getByLabelText(/^Rep/)).toHaveTextContent("No rep"));
+    expect(screen.getByLabelText("Name")).toHaveValue("Karen");
   });
 
   it("shows the API's sentence beside the name when it is taken in that territory", async () => {

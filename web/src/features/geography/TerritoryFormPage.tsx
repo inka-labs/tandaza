@@ -101,13 +101,20 @@ function TerritoryForm({
   const create = useCreateTerritory();
   const update = useUpdateTerritory();
   const form = useForm<Values>({
-    defaultValues: {
-      region_id: territory?.region_id ?? presetRegion,
-      name: territory?.name ?? "",
-      is_active: territory?.is_active ?? true,
-    },
+    defaultValues: { region_id: presetRegion, name: "", is_active: true },
+    // When the territory is read again (after a refusal, for one) the fields follow it, except where
+    // the person has typed.
+    ...(territory
+      ? {
+          values: {
+            region_id: territory.region_id,
+            name: territory.name,
+            is_active: territory.is_active,
+          },
+        }
+      : {}),
+    resetOptions: { keepDirtyValues: true },
   });
-  const chosen = form.watch("region_id");
   // Read while drawing, so the form keeps track of what has been changed.
   const { dirtyFields } = form.formState;
 
@@ -144,12 +151,7 @@ function TerritoryForm({
       <Form error={territory ? update.error : create.error} onSubmit={form.handleSubmit(save)}>
         <Panel>
           <div className="flex flex-col gap-5">
-            <Field
-              label="Region"
-              name="region_id"
-              required
-              error={regions.error ? "The regions could not be loaded." : undefined}
-            >
+            <Field label="Region" name="region_id" required>
               <Select {...form.register("region_id")}>
                 <option value="">Choose a region</option>
                 {withCurrent.map((region) => (
@@ -160,11 +162,12 @@ function TerritoryForm({
               </Select>
             </Field>
             {regions.error ? (
-              <div>
-                <Button size="sm" onClick={() => void regions.refetch()}>
-                  Try again
-                </Button>
-              </div>
+              <Problem
+                small
+                what="The regions could not be loaded."
+                error={regions.error}
+                onRetry={() => void regions.refetch()}
+              />
             ) : null}
             <Field label="Name" name="name" hint="For example Westlands" required>
               <TextInput {...form.register("name")} autoComplete="off" />
@@ -173,12 +176,7 @@ function TerritoryForm({
           </div>
         </Panel>
         <FormActions>
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={regions.error !== null && chosen === ""}
-            loading={create.isPending || update.isPending}
-          >
+          <Button type="submit" variant="primary" loading={create.isPending || update.isPending}>
             {territory ? "Save changes" : "Add territory"}
           </Button>
           <LinkButton to={back.to} variant="quiet">

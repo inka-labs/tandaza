@@ -154,7 +154,12 @@ export function TerritoriesPanel({
       fill: true,
       cell: (territory) => (
         <NameLink
-          to={context.to({ region: territory.region.id, territory: territory.id, page: null })}
+          to={context.to({
+            region: territory.region.id,
+            territory: territory.id,
+            territory_page: null,
+            page: null,
+          })}
           selected={territory.id === selected}
         >
           {territory.name}
@@ -284,6 +289,7 @@ export function RoutesPanel({
                 to={context.to({
                   region: route.territory.region.id,
                   territory: route.territory_id,
+                  territory_page: null,
                   page: null,
                 })}
                 selected={false}

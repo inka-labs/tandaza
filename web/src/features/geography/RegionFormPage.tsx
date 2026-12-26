@@ -77,7 +77,11 @@ function RegionForm({
   const create = useCreateRegion();
   const update = useUpdateRegion();
   const form = useForm<Values>({
-    defaultValues: { name: region?.name ?? "", is_active: region?.is_active ?? true },
+    defaultValues: { name: "", is_active: true },
+    // When the region is read again (after a refusal, for one) the fields follow it, except where the
+    // person has typed.
+    ...(region ? { values: { name: region.name, is_active: region.is_active } } : {}),
+    resetOptions: { keepDirtyValues: true },
   });
   // Read while drawing, so the form keeps track of what has been changed.
   const { dirtyFields } = form.formState;

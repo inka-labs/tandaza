@@ -15,7 +15,7 @@ import {
 } from "@/api/generated/endpoints/geography/geography";
 import { useListPeople } from "@/api/generated/endpoints/users/users";
 import { ApiError } from "@/api/http";
-import { isId, PAGE_SIZE, pageFromParam, useCan, useListParams } from "@/lib";
+import { isId, oneOf, PAGE_SIZE, pageFromParam, useCan, useListParams } from "@/lib";
 import {
   Button,
   Field,
@@ -44,20 +44,26 @@ const FILTERS = {
   territory_page: "",
 };
 
+// What each filter must look like to be taken from the address; one that does not is not set.
+const SHAPES = {
+  region: isId,
+  territory: isId,
+  rep: (text: string) => text === NO_REP || isId(text),
+  state: oneOf(Object.keys(IS_ACTIVE)),
+};
+
 function isMissing(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
 
 export function GeographyPage() {
   const can = useCan();
-  const [filters, setFilter, paging] = useListParams(FILTERS);
+  const [filters, setFilter, paging] = useListParams(FILTERS, { shapes: SHAPES });
   const [searchParams, setSearchParams] = useSearchParams();
   const allowed = can("geography.view");
   const manage = can("geography.manage");
 
-  const region = isId(filters.region) ? filters.region : "";
-  const territory = isId(filters.territory) ? filters.territory : "";
-  const rep = filters.rep === NO_REP || isId(filters.rep) ? filters.rep : "";
+  const { region, territory, rep } = filters;
   const regionPage = pageFromParam(filters.region_page);
   const territoryPage = pageFromParam(filters.territory_page);
   const isActive = IS_ACTIVE[filters.state];
@@ -80,7 +86,7 @@ export function GeographyPage() {
       // With a territory chosen, its routes; with only a region, the routes of all its territories.
       territory_id: territory || undefined,
       region_id: territory ? undefined : region || undefined,
-      assigned_user_id: isId(rep) ? rep : undefined,
+      assigned_user_id: rep && rep !== NO_REP ? rep : undefined,
       unassigned: rep === NO_REP ? true : undefined,
       q: filters.q || undefined,
       is_active: isActive,
