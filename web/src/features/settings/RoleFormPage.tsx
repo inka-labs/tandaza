@@ -1,6 +1,7 @@
 // Adding a role, changing one, and looking at one. A role is its name and the permissions ticked.
-// The API says whether the signed-in person may give a role (`assignable`); a role they may not change
-// opens as a read-only list of what it allows, which is how someone who may only look sees it.
+// The API says why the signed-in person may not change a role (`locked`), may not remove it
+// (`cannot_remove`) or may not give a permission (`locked` on the permission); a role they may not
+// change opens as a read-only list of what it allows, which is how someone who may only look sees it.
 
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
@@ -115,7 +116,38 @@ function RoleForm({
   // The API says why this person may not change the role; the form is read-only when it does, or when
   // the person may not manage roles at all.
   const locked = role?.locked ?? null;
+  const removable = role?.cannot_remove === null;
   const readOnly = editing && (!can("roles.manage") || locked !== null);
+
+  // Drawn on the form and on the read-only page alike. Someone else can change this role while the
+  // dialog is open (give it a permission this person lacks): the API then refuses, the role is read
+  // again, and the page turns read-only under the dialog, which must stay, with what the API said
+  // and only Close.
+  const removeDialog = role ? (
+    <Dialog
+      open={removing}
+      onOpenChange={(open) => {
+        setRemoving(open);
+        if (!open) remove.reset();
+      }}
+      title={`Remove ${role.name}?`}
+      // The test that shows the Remove role button.
+      possible={removable && !readOnly}
+      description="It is removed for good; you can add it again later."
+      footer={
+        <>
+          <Button variant="danger" loading={remove.isPending} onClick={removeRole}>
+            Remove role
+          </Button>
+          <Button variant="quiet" onClick={() => setRemoving(false)}>
+            Keep it
+          </Button>
+        </>
+      }
+    >
+      <Refusal error={remove.error} />
+    </Dialog>
+  ) : null;
 
   if (role && readOnly) {
     const held = new Set<Permission>(role.permissions);
@@ -136,6 +168,7 @@ function RoleForm({
             </Panel>
           ))}
         {role.permissions.length === 0 ? <Panel>This role allows nothing yet.</Panel> : null}
+        {removeDialog}
       </Page>
     );
   }
@@ -172,6 +205,7 @@ function RoleForm({
 
   function removeRole() {
     if (!role) return;
+    remove.reset();
     remove.mutate(
       { roleId: role.id },
       {
@@ -198,7 +232,7 @@ function RoleForm({
     );
   }
 
-  function hintFor(info: PermissionInfo, disabled: boolean) {
+  function hintFor(info: PermissionInfo) {
     const why = moved.find((one) => one.code === info.code);
     return (
       <>
@@ -211,7 +245,7 @@ function RoleForm({
             {why.text}
           </span>
         ) : null}
-        {disabled ? <span className="block">Your role does not include this.</span> : null}
+        {info.locked ? <span className="block">{info.locked}</span> : null}
       </>
     );
   }
@@ -233,19 +267,16 @@ function RoleForm({
         {groups.map(([group, items]) => (
           <Panel key={group} title={group}>
             <div className="flex flex-col gap-4">
-              {items.map((info) => {
-                const disabled = !can(info.code);
-                return (
-                  <Checkbox
-                    key={info.code}
-                    label={info.label}
-                    hint={hintFor(info, disabled)}
-                    checked={chosen.has(info.code)}
-                    disabled={disabled}
-                    onChange={(event) => change(info, event.target.checked)}
-                  />
-                );
-              })}
+              {items.map((info) => (
+                <Checkbox
+                  key={info.code}
+                  label={info.label}
+                  hint={hintFor(info)}
+                  checked={chosen.has(info.code)}
+                  disabled={info.locked !== null}
+                  onChange={(event) => change(info, event.target.checked)}
+                />
+              ))}
             </div>
           </Panel>
         ))}
@@ -262,36 +293,19 @@ function RoleForm({
           <LinkButton to={LIST.to} variant="quiet">
             Cancel
           </LinkButton>
-          {role && role.users === 0 ? (
-            <Button variant="danger" onClick={() => setRemoving(true)}>
-              Remove role
-            </Button>
+          {role ? (
+            removable ? (
+              <Button variant="danger" onClick={() => setRemoving(true)}>
+                Remove role
+              </Button>
+            ) : (
+              <p className="max-w-[60ch] text-ink-2">{role.cannot_remove}</p>
+            )
           ) : null}
         </FormActions>
       </Form>
 
-      {role ? (
-        <Dialog
-          open={removing}
-          onOpenChange={(open) => {
-            setRemoving(open);
-            if (!open) remove.reset();
-          }}
-          title={`Remove ${role.name}?`}
-          description="Nobody holds this role. It is removed for good; you can add it again later."
-        >
-          <Form error={remove.error} onSubmit={removeRole}>
-            <FormActions>
-              <Button type="submit" variant="danger" loading={remove.isPending}>
-                Remove role
-              </Button>
-              <Button variant="quiet" onClick={() => setRemoving(false)}>
-                Keep it
-              </Button>
-            </FormActions>
-          </Form>
-        </Dialog>
-      ) : null}
+      {removeDialog}
     </Page>
   );
 }

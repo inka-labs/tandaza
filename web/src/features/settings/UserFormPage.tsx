@@ -1,5 +1,6 @@
 // Adding a person and changing one: the same form at two addresses. The API says whether the signed-in
-// person may give a role (`assignable`) or change a user (`editable`); the page only follows.
+// person may give a role (`assignable`) or change a user (`editable`, and `locked` says why not); the
+// page only follows.
 
 import { useState } from "react";
 import { useForm } from "react-hook-form";
@@ -28,6 +29,7 @@ import {
   Panel,
   PasswordInput,
   Problem,
+  Refusal,
   Select,
   Skeleton,
   TextInput,
@@ -134,11 +136,40 @@ function UserForm({
   // default, so the form does not count it as changed.
   const changed = Object.keys(form.formState.dirtyFields);
 
+  // Drawn on the form and on the read-only page alike. Someone else can give this user a role above
+  // the person's own while the dialog is open: the API then refuses, the user is read again, and the
+  // page turns read-only under the dialog, which must stay, with what the API said and only Close.
+  const switchOff = user ? (
+    <Dialog
+      open={switching}
+      onOpenChange={(open) => {
+        setSwitching(open);
+        if (!open) toggle.reset();
+      }}
+      title={`Switch off ${user.full_name}?`}
+      // The test that shows the Switch off button: a user this person may change, who is switched on.
+      possible={user.editable && user.is_active}
+      description="They are signed out everywhere and cannot sign in until you switch them on again."
+      footer={
+        <>
+          <Button variant="danger" loading={toggle.isPending} onClick={() => switchTo(false)}>
+            Switch off user
+          </Button>
+          <Button variant="quiet" onClick={() => setSwitching(false)}>
+            Keep them on
+          </Button>
+        </>
+      }
+    >
+      <Refusal error={toggle.error} />
+    </Dialog>
+  ) : null;
+
   if (user && !user.editable) {
     return (
       <Page title={user.full_name} width="form" back={LIST} meta={<InUse active={user.is_active} />}>
+        {user.locked ? <Notice>{user.locked}</Notice> : null}
         <Panel title="Details">
-          <Notice>You cannot change a user whose role allows more than your own.</Notice>
           <Facts>
             <Fact label="Email">
               <span className="num">{user.email}</span>
@@ -147,6 +178,7 @@ function UserForm({
             <Fact label="Role">{user.role.name}</Fact>
           </Facts>
         </Panel>
+        {switchOff}
       </Page>
     );
   }
@@ -192,6 +224,7 @@ function UserForm({
 
   function switchTo(active: boolean) {
     if (!user) return;
+    toggle.reset();
     toggle.mutate(
       { userId: user.id, data: { is_active: active } },
       {
@@ -308,28 +341,7 @@ function UserForm({
         </FormActions>
       </Form>
 
-      {user ? (
-        <Dialog
-          open={switching}
-          onOpenChange={(open) => {
-            setSwitching(open);
-            if (!open) toggle.reset();
-          }}
-          title={`Switch off ${user.full_name}?`}
-          description="They are signed out everywhere and cannot sign in until you switch them on again."
-        >
-          <Form error={toggle.error} onSubmit={() => switchTo(false)}>
-            <FormActions>
-              <Button type="submit" variant="danger" loading={toggle.isPending}>
-                Switch off user
-              </Button>
-              <Button variant="quiet" onClick={() => setSwitching(false)}>
-                Keep them on
-              </Button>
-            </FormActions>
-          </Form>
-        </Dialog>
-      ) : null}
+      {switchOff}
     </Page>
   );
 }

@@ -227,13 +227,146 @@ test("the Administrator role opens read-only", async ({ page, api, signIn }) => 
   await expect(page.getByRole("button", { name: "Remove role" })).toHaveCount(0);
 });
 
-test("a role held by someone cannot be removed", async ({ page, api, person, signIn }) => {
+test("a role held by someone cannot be removed, and the page says why in the API's words", async ({
+  page,
+  api,
+  person,
+  signIn,
+}) => {
   // Someone must hold the role for this to mean anything, whichever tests ran before this one.
   await person("Sales Rep");
   const rep = await roleId(api, "Sales Rep");
+  const stored = await api.get<{ cannot_remove: string | null }>(`/api/v1/roles/${rep}`);
+  expect(stored.cannot_remove).not.toBeNull();
   await signIn(`/settings/roles/${rep}/edit`);
   await expect(page.getByLabel("Role name")).toBeVisible();
   await expect(page.getByRole("button", { name: "Remove role" })).toHaveCount(0);
+  await expect(page.getByText(stored.cannot_remove ?? "")).toBeVisible();
+});
+
+test("a remove that is refused leaves the dialog open with the API's sentence and only Close", async ({
+  page,
+  api,
+  company,
+  signIn,
+}) => {
+  const tag = unique();
+  await api.post("/api/v1/roles", { name: `Spare ${tag}`, permissions: ["orders.view"] });
+  const spare = await roleId(api, `Spare ${tag}`);
+  await signIn(`/settings/roles/${spare}/edit`);
+  await page.getByRole("button", { name: "Remove role" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+
+  // Someone is given the role after the page was opened.
+  await api.post("/api/v1/users", {
+    email: `holder${tag}@${company.slug}.example.com`,
+    full_name: `Holder ${tag}`,
+    password: `Pw-${randomBytes(8).toString("hex")}`,
+    role_id: spare,
+  });
+  const stored = await api.get<{ cannot_remove: string | null }>(`/api/v1/roles/${spare}`);
+  expect(stored.cannot_remove).not.toBeNull();
+
+  await dialog.getByRole("button", { name: "Remove role" }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(dialog.getByRole("button")).toHaveText(["Close"]);
+  await expect(page).toHaveURL(new RegExp(`/settings/roles/${spare}/edit$`));
+  await expect(page.getByText(stored.cannot_remove ?? "").first()).toBeVisible();
+});
+
+test("a user who becomes one the person may not change, while the dialog is open: it stays, with the API's sentence", async ({
+  page,
+  api,
+  company,
+  signIn,
+}) => {
+  const tag = unique();
+  // A clerk who manages users but holds less than an administrator, and someone for them to manage.
+  await api.post("/api/v1/roles", { name: `Clerk ${tag}`, permissions: ["users.view", "users.manage"] });
+  const clerk = {
+    email: `clerk${tag}@${company.slug}.example.com`,
+    password: `Pw-${randomBytes(8).toString("hex")}`,
+    fullName: `Clerk ${tag}`,
+  };
+  await api.post("/api/v1/users", {
+    email: clerk.email,
+    full_name: clerk.fullName,
+    password: clerk.password,
+    role_id: await roleId(api, `Clerk ${tag}`),
+  });
+  const managed = await api.post<{ id: string }>("/api/v1/users", {
+    email: `managed${tag}@${company.slug}.example.com`,
+    full_name: `Managed ${tag}`,
+    password: `Pw-${randomBytes(8).toString("hex")}`,
+    role_id: await roleId(api, `Clerk ${tag}`),
+  });
+
+  await signIn(`/settings/users/${managed.id}/edit`, clerk);
+  await page.getByRole("button", { name: "Switch off user" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+
+  // An administrator makes them an administrator while the dialog is open.
+  await api.patch(`/api/v1/users/${managed.id}`, { role_id: await roleId(api, "Administrator") });
+  const stored = await api.get<{ is_active: boolean }>(`/api/v1/users/${managed.id}`);
+  await dialog.getByRole("button", { name: "Switch off user" }).click();
+
+  // The API refuses, the user is read again and the page behind turns read-only. The dialog is still
+  // there to say what happened, with only the way out; the user was not switched off.
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "You cannot change a user whose role allows more than your own.",
+  );
+  await expect(dialog.getByRole("button")).toHaveText(["Close"]);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("note")).toHaveText(
+    "You cannot change a user whose role allows more than your own.",
+  );
+  await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+  expect(stored.is_active).toBe(true);
+  expect((await api.get<{ is_active: boolean }>(`/api/v1/users/${managed.id}`)).is_active).toBe(true);
+});
+
+test("a permission the API locks is greyed with its sentence, and one it does not is free", async ({
+  page,
+  api,
+  company,
+  signIn,
+}) => {
+  const tag = unique();
+  await api.post("/api/v1/roles", {
+    name: `Role clerk ${tag}`,
+    permissions: ["users.view", "roles.manage"],
+  });
+  const clerk = {
+    email: `roleclerk${tag}@${company.slug}.example.com`,
+    password: `Pw-${randomBytes(8).toString("hex")}`,
+    fullName: `Role clerk ${tag}`,
+  };
+  await api.post("/api/v1/users", {
+    email: clerk.email,
+    full_name: clerk.fullName,
+    password: clerk.password,
+    role_id: await roleId(api, `Role clerk ${tag}`),
+  });
+
+  const listed = page.waitForResponse((response) => response.url().endsWith("/api/v1/roles/permissions"));
+  await signIn("/settings/roles/new", clerk);
+  const permissions = (await (await listed).json()) as {
+    label: string;
+    locked: string | null;
+  }[];
+  const locked = permissions.find((one) => one.locked !== null);
+  const free = permissions.find((one) => one.locked === null);
+  if (!locked || !free) throw new Error("Expected both locked and free permissions for this role");
+
+  await expect(page.getByLabel(locked.label, { exact: true })).toBeDisabled();
+  await expect(page.getByLabel(locked.label, { exact: true })).toHaveAccessibleDescription(
+    new RegExp(locked.locked ?? "", "i"),
+  );
+  await expect(page.getByLabel(free.label, { exact: true })).toBeEnabled();
 });
 
 test("the settings pages pass the accessibility checks and fit a phone", async ({
@@ -293,4 +426,12 @@ test("an address with a malformed id shows the not-found page, not an error", as
 
   await page.goto("/settings/roles/abc/edit");
   await expect(page.getByRole("heading", { name: "Role not found" })).toBeVisible();
+});
+
+test("an address that does not fit shows the users unfiltered, with no error", async ({ page, signIn }) => {
+  await signIn(`/settings/users?q=${"x".repeat(150)}&state=whenever&role=zzz`);
+  await expect(page.getByRole("table", { name: "Users" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByLabel("State")).toHaveValue("active");
+  await expect(page.getByLabel("Role")).toHaveValue("");
 });

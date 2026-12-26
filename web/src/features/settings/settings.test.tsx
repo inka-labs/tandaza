@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { PermissionInfo, RoleRead, UserRead } from "@/api/generated/model";
+import type { Permission, PermissionInfo, RoleRead, UserRead } from "@/api/generated/model";
 import { mockApi, refusal, renderPage } from "@/test/app";
 import { notify } from "@/ui";
 import SettingsRoutes from "./routes";
@@ -28,6 +28,7 @@ const wambui: UserRead = {
   editable: true,
   locked: null,
 };
+const BOSS_LOCKED = "Boss Owner is above you; ask an administrator to change them.";
 const boss: UserRead = {
   ...wambui,
   id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2",
@@ -36,7 +37,7 @@ const boss: UserRead = {
   role_id: ADMIN_ROLE,
   role: { id: ADMIN_ROLE, name: "Administrator" },
   editable: false,
-  locked: "You cannot change a user whose role allows more than your own.",
+  locked: BOSS_LOCKED,
 };
 const me: UserRead = {
   ...wambui,
@@ -47,14 +48,32 @@ const me: UserRead = {
   role: { id: OWN_ROLE, name: "Supervisor" },
 };
 
-const role = (id: string, name: string, permissions: string[], extra: Partial<RoleRead> = {}) =>
-  ({ id, name, permissions, assignable: true, locked: null, users: 1, ...extra }) as RoleRead;
+const role = (
+  id: string,
+  name: string,
+  permissions: Permission[],
+  extra: Partial<RoleRead> = {},
+): RoleRead => ({
+  id,
+  name,
+  permissions,
+  assignable: true,
+  locked: null,
+  // Whether a role can be removed is this field, whoever holds the role.
+  cannot_remove: "Someone holds this role.",
+  users: 1,
+  ...extra,
+});
 const rep = role(REP_ROLE, "Sales Rep", ["orders.view", "orders.create"]);
 const admin = role(ADMIN_ROLE, "Administrator", [], {
   assignable: false,
   locked: "The Administrator role always has every permission and cannot be edited.",
 });
 
+// The signed-in role in these tests holds the people permissions and not the sales ones, and the
+// permissions' own `locked` says which can be given: `users.view` is locked here although the role holds it, and
+// the sales ones are free although it does not.
+const VIEW_LOCKED = "Only the owner can give this permission.";
 const PERMISSIONS: PermissionInfo[] = [
   {
     code: "users.view",
@@ -62,6 +81,7 @@ const PERMISSIONS: PermissionInfo[] = [
     label: "See users and roles",
     description: "Open the list.",
     requires: [],
+    locked: VIEW_LOCKED,
   },
   {
     code: "users.manage",
@@ -69,16 +89,25 @@ const PERMISSIONS: PermissionInfo[] = [
     label: "Add and change users",
     description: "Add users.",
     requires: ["users.view"],
+    locked: null,
   },
-  { code: "orders.view", group: "Sales", label: "See own orders", description: "Own.", requires: [] },
+  {
+    code: "orders.view",
+    group: "Sales",
+    label: "See own orders",
+    description: "Own.",
+    requires: [],
+    locked: null,
+  },
   {
     code: "orders.create",
     group: "Sales",
     label: "Make sales",
     description: "Create.",
     requires: ["orders.view"],
+    locked: null,
   },
-] as PermissionInfo[];
+];
 const lookups = {
   "GET /api/v1/roles": () => [rep, admin],
   "GET /api/v1/roles/permissions": () => PERMISSIONS,
@@ -112,6 +141,20 @@ describe("the list of users", () => {
       limit: "25",
       offset: "0",
     });
+  });
+
+  it("treats a role, a state or a search that does not fit as not set", async () => {
+    const api = mockApi({ ...lookups, "GET /api/v1/users": () => page([wambui]) });
+    open(`/settings/users?role=zzz&state=whenever&q=${"x".repeat(101)}`, VIEW);
+    await screen.findByText("Wambui Kamau");
+    expect(Object.fromEntries(api.to("GET /api/v1/users")[0]?.url.searchParams ?? [])).toEqual({
+      is_active: "true",
+      limit: "25",
+      offset: "0",
+    });
+    expect(screen.getByLabelText("State")).toHaveValue("active");
+    expect(screen.getByLabelText("Role")).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
   });
 
   it("links a name to its edit page only for someone who manages users and a user the API says may be changed", async () => {
@@ -262,28 +305,89 @@ describe("changing a user", () => {
     );
   });
 
-  it("switches a user off after a second look, and shows the API's sentence if it refuses", async () => {
+  it("switches a user off after a second look, and keeps the dialog open with the API's sentence if it refuses", async () => {
+    const problem = vi.spyOn(notify, "problem").mockImplementation(() => {});
+    const sentence = "The company must keep one active user who can change users.";
     let refuse = true;
     const api = mockApi({
       ...routes,
-      [`PATCH /api/v1/users/${WAMBUI}`]: () =>
-        refuse
-          ? refusal(403, "user_above_own", "You cannot change a user whose role allows more than your own.")
-          : wambui,
+      [`PATCH /api/v1/users/${WAMBUI}`]: () => (refuse ? refusal(409, "last_manager", sentence) : wambui),
     });
     open(`/settings/users/${WAMBUI}/edit`, MANAGE);
 
     await userEvent.click(await screen.findByRole("button", { name: "Switch off user" }));
     const dialog = await screen.findByRole("dialog", { name: "Switch off Wambui Kamau?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Switch off user" }));
-    expect(
-      await within(dialog).findByText(/cannot change a user whose role allows more/),
-    ).toBeInTheDocument();
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(sentence);
     expect(api.to(`PATCH /api/v1/users/${WAMBUI}`)[0]?.body).toEqual({ is_active: false });
+    expect(problem).not.toHaveBeenCalled();
 
     refuse = false;
     await userEvent.click(within(dialog).getByRole("button", { name: "Switch off user" }));
     await waitFor(() => expect(api.to(`PATCH /api/v1/users/${WAMBUI}`)).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("gives way to Close when someone else switched the user off first", async () => {
+    const sentence = "That user is already switched off.";
+    let off = false;
+    mockApi({
+      ...lookups,
+      [`GET /api/v1/users/${WAMBUI}`]: () => ({ ...wambui, is_active: !off }),
+      [`PATCH /api/v1/users/${WAMBUI}`]: () => {
+        off = true;
+        return refusal(409, "already_off", sentence);
+      },
+    });
+    open(`/settings/users/${WAMBUI}/edit`, MANAGE);
+    await userEvent.click(await screen.findByRole("button", { name: "Switch off user" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Switch off user" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(sentence);
+    await waitFor(() =>
+      expect(
+        within(dialog)
+          .getAllByRole("button")
+          .map((one) => one.textContent),
+      ).toEqual(["Close"]),
+    );
+  });
+
+  it("keeps the dialog, with what the API said, when the user becomes one this person may not change", async () => {
+    // An administrator gave Wambui a role above this person's own while the dialog was open.
+    const sentence = "You cannot change a user whose role allows more than your own.";
+    let raised = false;
+    mockApi({
+      ...lookups,
+      [`GET /api/v1/users/${WAMBUI}`]: () =>
+        raised ? { ...wambui, editable: false, locked: sentence } : wambui,
+      [`PATCH /api/v1/users/${WAMBUI}`]: () => {
+        raised = true;
+        return refusal(403, "user_above_own", sentence);
+      },
+    });
+    open(`/settings/users/${WAMBUI}/edit`, MANAGE);
+    await userEvent.click(await screen.findByRole("button", { name: "Switch off user" }));
+    await userEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "Switch off user" }),
+    );
+
+    // The page behind has turned read-only: the form is gone and the note says why. (Behind an open
+    // dialog the page is hidden from a screen reader, so it is asked for as hidden.)
+    expect(await screen.findByRole("note", { hidden: true })).toHaveTextContent(sentence);
+    expect(screen.queryByRole("button", { name: "Save changes", hidden: true })).not.toBeInTheDocument();
+    // The dialog is still there, saying what the API answered, with only the way out.
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(sentence);
+    expect(
+      within(dialog)
+        .getAllByRole("button")
+        .map((one) => one.textContent),
+    ).toEqual(["Close"]);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("offers to switch a switched-off user on, with no second look", async () => {
@@ -323,16 +427,23 @@ describe("changing a user", () => {
     expect(screen.queryByLabelText("Role")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Switch off user" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Account" })).toHaveAttribute("href", "/account");
+    const account = screen.getByRole("link", { name: "Account" });
+    expect(account).toHaveAttribute("href", "/account");
+    expect(account).toHaveClass("aria-[current]:font-bold");
   });
 
   it("shows a user the API says may not be changed read-only, with no form", async () => {
     mockApi({ ...lookups, [`GET /api/v1/users/${boss.id}`]: () => boss });
     open(`/settings/users/${boss.id}/edit`, MANAGE);
-    expect(await screen.findByRole("note")).toHaveTextContent(
-      "You cannot change a user whose role allows more than your own.",
-    );
+    expect(await screen.findByRole("note")).toHaveTextContent(BOSS_LOCKED);
     expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+  });
+
+  it("says nothing of its own about a user who may not be changed when the API gave no sentence", async () => {
+    mockApi({ ...lookups, [`GET /api/v1/users/${boss.id}`]: () => ({ ...boss, locked: null }) });
+    open(`/settings/users/${boss.id}/edit`, MANAGE);
+    expect(await screen.findByRole("heading", { name: "Boss Owner" })).toBeInTheDocument();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });
 
   it("says the user was not found for an id the API does not know", async () => {
@@ -360,7 +471,10 @@ describe("the list of roles", () => {
       "GET /api/v1/roles/permissions": () => PERMISSIONS,
     });
     open("/settings/roles", VIEW);
-    const row = (await screen.findByRole("link", { name: "Sales Rep" })).closest("tr");
+    const link = await screen.findByRole("link", { name: "Sales Rep" });
+    expect(link).toHaveAttribute("href", `/settings/roles/${REP_ROLE}/edit`);
+    expect(link).toHaveClass("aria-[current]:font-bold");
+    const row = link.closest("tr");
     if (!row) throw new Error("no row");
     expect(within(row).getAllByText("Sales").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Everything").length).toBeGreaterThan(0);
@@ -398,12 +512,17 @@ describe("a role's form", () => {
     expect([...body.permissions].sort()).toEqual(["orders.create", "orders.view"]);
   });
 
-  it("shows a permission the role does not itself hold as unavailable", async () => {
+  it("greys a permission by its own locked sentence, whether or not the signed-in role holds it", async () => {
     mockApi(lookups);
     open("/settings/roles/new", MANAGE);
-    const box = await screen.findByLabelText("Make sales");
-    expect(box).toBeDisabled();
-    expect(screen.getAllByText("Your role does not include this.").length).toBeGreaterThan(0);
+    // Held by the signed-in role, and locked: the API's sentence is the reason, in its own hint.
+    const locked = await screen.findByLabelText("See users and roles");
+    expect(locked).toBeDisabled();
+    expect(locked).toHaveAccessibleDescription(new RegExp(VIEW_LOCKED));
+    // Not held by the signed-in role, and not locked: the page does not grey it for the person.
+    const free = screen.getByLabelText("Make sales");
+    expect(free).toBeEnabled();
+    expect(free).not.toHaveAccessibleDescription(/your role/i);
   });
 
   it("shows the API's refusal over the permissions and keeps the ticks", async () => {
@@ -416,12 +535,12 @@ describe("a role's form", () => {
     });
     open("/settings/roles/new", MANAGE);
     await userEvent.type(await screen.findByLabelText("Role name"), "Clerk");
-    await userEvent.click(screen.getByLabelText("See users and roles"));
+    await userEvent.click(screen.getByLabelText("See own orders"));
     await userEvent.click(screen.getByRole("button", { name: "Add role" }));
     const refused = await screen.findByText(/You cannot give a permission you do not hold yourself/);
     expect(refused).toHaveAttribute("role", "alert");
     expect(refused.closest("[data-field]")).toHaveAttribute("data-field", "permissions");
-    expect(screen.getByLabelText("See users and roles")).toBeChecked();
+    expect(screen.getByLabelText("See own orders")).toBeChecked();
   });
 
   it("sends only what changed on a change", async () => {
@@ -516,11 +635,11 @@ describe("a role's form", () => {
     expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
   });
 
-  it("offers Remove role only for a role nobody holds, and removes it after a second look", async () => {
-    const empty = role(REP_ROLE, "Sales Rep", [], { users: 0 });
+  it("offers Remove role when the API says it can be removed, however many hold it, and removes it after a second look", async () => {
+    const removable = role(REP_ROLE, "Sales Rep", [], { users: 7, cannot_remove: null });
     const api = mockApi({
       ...lookups,
-      [`GET /api/v1/roles/${REP_ROLE}`]: () => empty,
+      [`GET /api/v1/roles/${REP_ROLE}`]: () => removable,
       [`DELETE /api/v1/roles/${REP_ROLE}`]: () => undefined,
     });
     const { router } = open(`/settings/roles/${REP_ROLE}/edit`, MANAGE);
@@ -531,11 +650,110 @@ describe("a role's form", () => {
     expect(api.to(`DELETE /api/v1/roles/${REP_ROLE}`)).toHaveLength(1);
   });
 
-  it("offers no removal for a role someone holds", async () => {
+  it("shows the API's sentence in place of Remove role, even for a role nobody holds", async () => {
+    const sentence = "This is the role new people start with, so it stays.";
+    mockApi({
+      ...lookups,
+      [`GET /api/v1/roles/${REP_ROLE}`]: () =>
+        role(REP_ROLE, "Sales Rep", [], { users: 0, cannot_remove: sentence }),
+    });
+    open(`/settings/roles/${REP_ROLE}/edit`, MANAGE);
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove role" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the remove dialog open with the API's sentence when it is refused, and offers only Close once the role cannot be removed", async () => {
+    const problem = vi.spyOn(notify, "problem").mockImplementation(() => {});
+    const sentence = "Someone was given this role a moment ago, so it cannot be removed.";
+    let refused = false;
+    const api = mockApi({
+      ...lookups,
+      [`GET /api/v1/roles/${REP_ROLE}`]: () =>
+        role(REP_ROLE, "Sales Rep", [], { users: refused ? 1 : 0, cannot_remove: refused ? sentence : null }),
+      [`DELETE /api/v1/roles/${REP_ROLE}`]: () => {
+        refused = true;
+        return refusal(409, "role_in_use", sentence);
+      },
+    });
+    const { router } = open(`/settings/roles/${REP_ROLE}/edit`, MANAGE);
+    await userEvent.click(await screen.findByRole("button", { name: "Remove role" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove role" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(sentence);
+    // The role was read again: it can no longer be removed, so the dialog offers only Close.
+    await waitFor(() => expect(within(dialog).queryByRole("button", { name: "Remove role" })).toBeNull());
+    expect(
+      within(dialog)
+        .getAllByRole("button")
+        .map((one) => one.textContent),
+    ).toEqual(["Close"]);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(problem).not.toHaveBeenCalled();
+    expect(router.state.location.pathname).toBe(`/settings/roles/${REP_ROLE}/edit`);
+    expect(api.to(`DELETE /api/v1/roles/${REP_ROLE}`)).toHaveLength(1);
+  });
+
+  it("keeps the remove dialog, with what the API said, when the role becomes one this person may not change", async () => {
+    // Someone gave the role a permission this person does not hold while the dialog was open.
+    const sentence = "You cannot change a role that allows more than your own.";
+    const removal = "You cannot remove a role that allows more than your own.";
+    let raised = false;
+    mockApi({
+      ...lookups,
+      [`GET /api/v1/roles/${REP_ROLE}`]: () =>
+        role(
+          REP_ROLE,
+          "Sales Rep",
+          [],
+          raised ? { locked: sentence, cannot_remove: removal } : { users: 0, cannot_remove: null },
+        ),
+      [`DELETE /api/v1/roles/${REP_ROLE}`]: () => {
+        raised = true;
+        return refusal(403, "role_above_own", removal);
+      },
+    });
+    open(`/settings/roles/${REP_ROLE}/edit`, MANAGE);
+    await userEvent.click(await screen.findByRole("button", { name: "Remove role" }));
+    await userEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove role" }),
+    );
+
+    // The page behind has turned read-only, with the API's sentence about the role in a note.
+    expect(await screen.findByRole("note", { hidden: true })).toHaveTextContent(sentence);
+    expect(screen.queryByRole("button", { name: "Save changes", hidden: true })).not.toBeInTheDocument();
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(removal);
+    expect(
+      within(dialog)
+        .getAllByRole("button")
+        .map((one) => one.textContent),
+    ).toEqual(["Close"]);
+  });
+
+  it("keeps the remove dialog open on a refusal while the role can still be removed", async () => {
+    const sentence = "Try again in a moment.";
+    mockApi({
+      ...lookups,
+      [`GET /api/v1/roles/${REP_ROLE}`]: () => role(REP_ROLE, "Sales Rep", [], { cannot_remove: null }),
+      [`DELETE /api/v1/roles/${REP_ROLE}`]: () => refusal(409, "busy", sentence),
+    });
+    open(`/settings/roles/${REP_ROLE}/edit`, MANAGE);
+    await userEvent.click(await screen.findByRole("button", { name: "Remove role" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove role" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(sentence);
+    expect(within(dialog).getByRole("button", { name: "Remove role" })).toBeEnabled();
+    expect(within(dialog).getByRole("button", { name: "Keep it" })).toBeInTheDocument();
+  });
+
+  it("offers no removal for a role the API says cannot be removed", async () => {
     mockApi({ ...lookups, [`GET /api/v1/roles/${REP_ROLE}`]: () => rep });
     open(`/settings/roles/${REP_ROLE}/edit`, MANAGE);
     await screen.findByLabelText("Role name");
     expect(screen.queryByRole("button", { name: "Remove role" })).not.toBeInTheDocument();
+    expect(screen.getByText("Someone holds this role.")).toBeInTheDocument();
   });
 
   it("is a page a role without roles.manage cannot open to add", async () => {

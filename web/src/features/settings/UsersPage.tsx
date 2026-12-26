@@ -4,7 +4,7 @@ import { keepPreviousData } from "@tanstack/react-query";
 import { useListRoles } from "@/api/generated/endpoints/roles/roles";
 import { useListUsers } from "@/api/generated/endpoints/users/users";
 import type { UserRead } from "@/api/generated/model";
-import { isId, useCan, useListParams, useSession } from "@/lib";
+import { isId, oneOf, useCan, useListParams, useSession } from "@/lib";
 import {
   Button,
   type Column,
@@ -28,16 +28,19 @@ const FILTERS = { q: "", role: "", state: "active" };
 /** What the "State" filter sends as `is_active`: only active, only switched off, or both. */
 const IS_ACTIVE: Record<string, boolean | undefined> = { active: true, off: false, all: undefined };
 
+// What each filter must look like to be taken from the address; one that does not is not set.
+const SHAPES = { role: isId, state: oneOf(Object.keys(IS_ACTIVE)) };
+
 export function UsersPage() {
   const can = useCan();
   const { user: me } = useSession();
-  const [filters, setFilter, paging] = useListParams(FILTERS);
+  const [filters, setFilter, paging] = useListParams(FILTERS, { shapes: SHAPES });
   const allowed = can("users.view");
 
   const users = useListUsers(
     {
       q: filters.q || undefined,
-      role_id: isId(filters.role) ? filters.role : undefined,
+      role_id: filters.role || undefined,
       is_active: IS_ACTIVE[filters.state],
       limit: paging.limit,
       offset: paging.offset,
