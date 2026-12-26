@@ -3,13 +3,12 @@
 
 import { keepPreviousData } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router";
 import { listCustomers, useReadCustomer } from "@/api/generated/endpoints/customers/customers";
 import { useListWarehouses } from "@/api/generated/endpoints/inventory/inventory";
 import { useListOrders } from "@/api/generated/endpoints/orders/orders";
 import { useListPeople } from "@/api/generated/endpoints/users/users";
 import type { OrderStatus, OrderSummary } from "@/api/generated/model";
-import { isId, useCan, useCompany, useListParams } from "@/lib";
+import { isDay, isId, useCan, useCompany, useListParams } from "@/lib";
 import {
   Button,
   type Column,
@@ -29,8 +28,9 @@ import {
   type PickerOption,
   SearchBox,
   Select,
-  Serial,
+  SerialLink,
   Stamp,
+  Totals,
   When,
 } from "@/ui";
 import { STATUSES } from "./words";
@@ -63,8 +63,8 @@ export function OrdersPage() {
     {
       q: filters.q || undefined,
       status,
-      date_from: filters.from || undefined,
-      date_to: filters.to || undefined,
+      date_from: isDay(filters.from) ? filters.from : undefined,
+      date_to: isDay(filters.to) ? filters.to : undefined,
       customer_id: sees.customers ? customerId : undefined,
       warehouse_id: sees.places && isId(filters.warehouse) ? filters.warehouse : undefined,
       // The API ignores this for someone who sees only their own orders, so it is not asked.
@@ -76,7 +76,8 @@ export function OrdersPage() {
   );
   const places = useListWarehouses({ limit: 200 }, { query: { enabled: allowed && sees.places } });
   const people = useListPeople(
-    { can: "orders.create", limit: 200 },
+    // A rep who has left still has orders on the list, so they can be chosen too.
+    { can: "orders.create", include_inactive: true, limit: 200 },
     { query: { enabled: allowed && sees.reps } },
   );
 
@@ -108,14 +109,7 @@ export function OrdersPage() {
       id: "number",
       header: "No.",
       essential: true,
-      cell: (order) => (
-        <Link
-          to={`/orders/${order.id}`}
-          className="rounded-sm underline decoration-serial/35 underline-offset-4 hover:decoration-serial"
-        >
-          <Serial>{order.number}</Serial>
-        </Link>
-      ),
+      cell: (order) => <SerialLink to={`/orders/${order.id}`}>{order.number}</SerialLink>,
     },
     {
       id: "customer",
@@ -123,8 +117,8 @@ export function OrdersPage() {
       fill: true,
       under: "number",
       cell: (order) => (
-        <span className="flex min-w-0 gap-2" title={`${order.customer.name} (${order.customer.code})`}>
-          <span className="truncate">{order.customer.name}</span>
+        <span className="flex gap-2">
+          <span>{order.customer.name}</span>
           <span className="num shrink-0 text-sm text-ink-2 max-md:hidden">{order.customer.code}</span>
         </span>
       ),
@@ -150,10 +144,9 @@ export function OrdersPage() {
     },
   ];
 
-  // The server adds up the confirmed orders that match. They are shown when the list can contain them.
+  // The server adds up the confirmed orders that match the filters: none when the filters leave
+  // none (a list of drafts), and then there is nothing to show.
   const totals = orders.data?.totals;
-  const showTotals =
-    totals && orders.data && orders.data.total > 0 && (status === undefined || status === "confirmed");
 
   return (
     <Page
@@ -236,7 +229,7 @@ export function OrdersPage() {
               <option value="">All reps</option>
               {people.data.items.map((person) => (
                 <option key={person.id} value={person.id}>
-                  {person.full_name}
+                  {person.is_active ? person.full_name : `${person.full_name} (switched off)`}
                 </option>
               ))}
             </Select>
@@ -250,22 +243,18 @@ export function OrdersPage() {
       </FilterBar>
 
       <Panel flush>
-        {showTotals ? (
-          <p className="flex flex-wrap gap-x-6 gap-y-1 border-b border-rule px-4 py-3 text-sm text-ink-2">
-            <span>
-              <span className="num">{totals.orders}</span> confirmed{" "}
-              {totals.orders === 1 ? "order" : "orders"}
-            </span>
-            <span>
-              Total <Money value={totals.total} className="font-semibold text-ink" />
-            </span>
-            <span>
-              Paid <Money value={totals.paid} className="font-semibold text-ink" />
-            </span>
-            <span>
-              Still to pay <Money value={totals.outstanding} className="font-semibold text-ink" />
-            </span>
-          </p>
+        {totals && totals.orders > 0 ? (
+          <Totals
+            items={[
+              {
+                label: totals.orders === 1 ? "Confirmed order" : "Confirmed orders",
+                value: <span className="num">{totals.orders}</span>,
+              },
+              { label: `Total (${currencyLabel})`, value: <Money value={totals.total} /> },
+              { label: `Paid (${currencyLabel})`, value: <Money value={totals.paid} /> },
+              { label: `Still to pay (${currencyLabel})`, value: <Money value={totals.outstanding} /> },
+            ]}
+          />
         ) : null}
         <DataTable
           caption="Orders"

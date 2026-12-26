@@ -25,6 +25,7 @@ import {
   LinkButton,
   Money,
   NoAccessPage,
+  Notice,
   notify,
   Page,
   Panel,
@@ -32,8 +33,10 @@ import {
   type PickerOption,
   Problem,
   Quantity,
+  Refusal,
   Select,
   Skeleton,
+  Sums,
   Textarea,
 } from "@/ui";
 import { AddProducts } from "./AddProducts";
@@ -112,7 +115,6 @@ export function NewSalePage() {
   const [note, setNote] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
   const [adding, setAdding] = useState(false);
-  const [missingCustomer, setMissingCustomer] = useState(false);
   const [focusKey, setFocusKey] = useState<string | null>(null);
 
   const presetCustomer: PickerOption | null =
@@ -135,7 +137,7 @@ export function NewSalePage() {
   const key =
     customer && placeId && sent.length > 0
       ? JSON.stringify({
-          customer_id: customer.id,
+          customer_id: customer?.id ?? "",
           warehouse_id: placeId,
           lines: sent.map((line) => ({
             product_unit_id: line.product_unit_id,
@@ -143,17 +145,19 @@ export function NewSalePage() {
           })),
         } satisfies OrderDraft)
       : "";
+  // Asking again after a failure is a new request even when the sale is the same.
   const [retry, setRetry] = useState(0);
+  const request = key === "" ? "" : `${retry}|${key}`;
   const [answer, setAnswer] = useState<{ key: string; quote?: OrderQuote; error?: unknown } | null>(null);
   const [lastQuote, setLastQuote] = useState<OrderQuote | null>(null);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `retry` only asks again.
   useEffect(() => {
-    if (key === "") {
+    if (request === "") {
       setLastQuote(null);
       setAnswer(null);
       return;
     }
+    const key = request.slice(request.indexOf("|") + 1);
     // The newest question's answer wins: an older one arriving late is dropped.
     let current = true;
     const timer = window.setTimeout(() => {
@@ -172,7 +176,7 @@ export function NewSalePage() {
       current = false;
       window.clearTimeout(timer);
     };
-  }, [key, retry]);
+  }, [request]);
 
   const fresh = answer !== null && answer.key === key;
   const refused = fresh && answer.error instanceof ApiError && answer.error.status === 422;
@@ -209,12 +213,26 @@ export function NewSalePage() {
   const waitingForChoices =
     places.isPending || (isId(fromAddress) && preset.isPending) || (seesEveryone && people.isPending);
   const loadFailed = places.error ?? (seesEveryone ? people.error : null);
+  // The form needs customers and places to choose from; a role that cannot see them is told so.
+  const limited = !can("customers.view") || !can("inventory.view");
+  const limitedNote = limited ? (
+    <Notice>
+      Your role can make sales but not see all customers and vans. Ask an administrator to change the role.
+    </Notice>
+  ) : null;
   if (waitingForChoices || loadFailed) {
     return (
       <Page title="New sale" back={{ to: "/orders", label: "Orders" }}>
+        {limitedNote}
         <Panel>
           {loadFailed ? (
-            <Problem error={loadFailed} onRetry={() => window.location.reload()} />
+            <Problem
+              error={loadFailed}
+              onRetry={() => {
+                void places.refetch();
+                void people.refetch();
+              }}
+            />
           ) : (
             <div className="flex flex-col gap-5" role="status" aria-label="Loading the form">
               <Skeleton className="h-10 w-full" />
@@ -247,15 +265,12 @@ export function NewSalePage() {
   }
 
   function save(confirm: boolean) {
-    if (!customer) {
-      setMissingCustomer(true);
-      return;
-    }
+    // Nothing is checked here: a missing customer or van is the API's to refuse, beside its field.
     create.mutate(
       {
         data: {
           id: orderId,
-          customer_id: customer.id,
+          customer_id: customer?.id ?? "",
           warehouse_id: placeId,
           lines: lines.map((line) => ({
             product_unit_id: line.product_unit_id,
@@ -269,7 +284,7 @@ export function NewSalePage() {
       {
         onSuccess: (order) => {
           notify.done(confirm ? `${order.number} sold` : `${order.number} saved as a draft`);
-          void navigate(`/orders/${order.id}`, { state: { landed: confirm } });
+          void navigate(`/orders/${order.id}`, { state: confirm ? { landed: order.status } : null });
         },
         onError: (error) => {
           // Another order holds this id: the next try is a new document.
@@ -286,6 +301,17 @@ export function NewSalePage() {
 
   const refusal = create.error instanceof ApiError ? create.error : null;
   const sellDisabled = lines.length === 0 || waiting || failed || stockShort;
+  // Said beside the buttons whenever Sell now cannot be pressed, so the person is never left guessing.
+  const whyNotSell =
+    lines.length === 0
+      ? "Add a product to sell."
+      : stockShort
+        ? "Not enough stock. Save as a draft or change the quantities."
+        : failed
+          ? "The prices could not be checked. Try again above."
+          : waiting
+            ? "Checking the stock"
+            : "";
   const lineColumns: Column<Line>[] = [
     {
       id: "product",
@@ -297,9 +323,7 @@ export function NewSalePage() {
         const name = priced?.product_name ?? line.product_name;
         return (
           <>
-            <span title={name} className="whitespace-normal md:whitespace-nowrap">
-              {name}
-            </span>
+            {name}
             {short.has(line.product_id) ? (
               <span className="text-sm font-semibold text-ink-red max-md:block md:ml-2">
                 Not enough stock
@@ -387,10 +411,10 @@ export function NewSalePage() {
   ];
 
   return (
-    <Page title="New sale" back={{ to: "/orders", label: "Orders" }}>
+    <Page title="New sale" width="form" back={{ to: "/orders", label: "Orders" }}>
+      {limitedNote}
       <Form
         error={create.error}
-        className="max-w-[64rem]"
         // Enter in a field must not save the sale: there are two ways to save and the person picks one.
         onKeyDown={(event) => {
           if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
@@ -399,20 +423,12 @@ export function NewSalePage() {
       >
         <Panel title="Sale">
           <FormSection columns={2}>
-            <Field
-              label="Customer"
-              name="customer_id"
-              required
-              error={missingCustomer && !customer ? "Choose a customer." : problems.named.get("customer_id")}
-            >
+            <Field label="Customer" name="customer_id" required error={problems.named.get("customer_id")}>
               <Picker
                 value={customer}
-                onChange={(option) => {
-                  setChosenCustomer(option);
-                  setMissingCustomer(false);
-                }}
+                onChange={setChosenCustomer}
                 search={findCustomers}
-                placeholder="Type a name or code"
+                placeholder="Choose a customer"
                 searchPlaceholder="Type a name or code"
               />
             </Field>
@@ -482,16 +498,19 @@ export function NewSalePage() {
 
         <Panel title="Totals">
           <div aria-busy={waiting || undefined} className="flex flex-col gap-3">
-            <dl className={`flex max-w-sm flex-col gap-1 ${stale ? "opacity-60" : ""}`}>
-              <Total label={`Subtotal (${currencyLabel})`} value={quote?.subtotal} />
-              <Total label={`Tax (${currencyLabel})`} value={quote?.tax_total} />
-              <Total label={`Total (${currencyLabel})`} value={quote?.total} strong />
-            </dl>
+            <Sums
+              className={stale ? "opacity-60" : undefined}
+              items={[
+                { label: `Subtotal (${currencyLabel})`, value: figure(quote?.subtotal) },
+                { label: `Tax (${currencyLabel})`, value: figure(quote?.tax_total) },
+                { label: `Total (${currencyLabel})`, value: figure(quote?.total), total: true },
+              ]}
+            />
             {quote ? <p className="text-sm text-ink-2">Prices from {quote.price_list.name}</p> : null}
             {problems.loose.map((message) => (
-              <p key={message} role="alert" className="font-medium text-ink-red">
+              <Refusal key={message} small>
                 {message}
-              </p>
+              </Refusal>
             ))}
             {failed ? (
               <Problem
@@ -507,18 +526,16 @@ export function NewSalePage() {
                 {quote.can_confirm ? (
                   <p>Stock is there for every product.</p>
                 ) : (
-                  <div role="alert">
-                    <h3 className="font-bold text-ink-red">Not enough stock</h3>
-                    <ul className="mt-1 flex flex-col gap-1">
-                      {quote.stock
-                        .filter((one) => !one.enough)
-                        .map((one) => (
-                          <li key={one.product_id}>
-                            {one.product_name}: on hand <Quantity value={one.on_hand} unit={one.base_unit} />,
-                            needed <Quantity value={one.needed} unit={one.base_unit} />
-                          </li>
-                        ))}
-                    </ul>
+                  <div className="flex flex-col gap-1">
+                    <h3 className="font-bold">Not enough stock</h3>
+                    {quote.stock
+                      .filter((one) => !one.enough)
+                      .map((one) => (
+                        <Refusal key={one.product_id} small>
+                          {one.product_name}: on hand <Quantity value={one.on_hand} unit={one.base_unit} />,
+                          needed <Quantity value={one.needed} unit={one.base_unit} />
+                        </Refusal>
+                      ))}
                   </div>
                 )}
               </div>
@@ -527,14 +544,14 @@ export function NewSalePage() {
         </Panel>
 
         {refusal?.code === "insufficient_stock" ? (
-          <p role="status" className="font-medium">
+          <Notice className="mb-0">
             Nothing was saved. Save as a draft instead, or change the quantities.
-          </p>
+          </Notice>
         ) : null}
         {refusal?.code === "offline" ? (
-          <p role="status" className="font-medium">
+          <Notice className="mb-0">
             The sale may not have reached the server. Try again: it will not be recorded twice.
-          </p>
+          </Notice>
         ) : null}
 
         <FormActions>
@@ -563,7 +580,7 @@ export function NewSalePage() {
             Cancel
           </LinkButton>
           <span role="status" className="text-sm font-medium text-ink-2">
-            {stockShort ? "Not enough stock" : waiting && lines.length > 0 ? "Checking the stock" : ""}
+            {whyNotSell}
           </span>
         </FormActions>
       </Form>
@@ -571,21 +588,7 @@ export function NewSalePage() {
   );
 }
 
-function Total({
-  label,
-  value,
-  strong = false,
-}: {
-  label: string;
-  value: string | undefined;
-  strong?: boolean;
-}) {
-  return (
-    <div className="flex items-baseline justify-between gap-6">
-      <dt className="text-ink-2">{label}</dt>
-      <dd className={strong ? "text-lg font-bold" : "font-medium"}>
-        {value === undefined ? DASH : <Money value={value} />}
-      </dd>
-    </div>
-  );
+/** A figure from the quote, or a dash until there is one. */
+function figure(value: string | undefined) {
+  return value === undefined ? DASH : <Money value={value} />;
 }

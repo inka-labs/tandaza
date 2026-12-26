@@ -285,3 +285,143 @@ test("the order pages pass the accessibility checks and fit a phone", async ({
     ).toBeLessThanOrEqual(390);
   }
 });
+
+test("a sales rep sees only their own orders, no Sold by filter, and another rep's order is not found", async ({
+  page,
+  api,
+  trading,
+  person,
+  signIn,
+}) => {
+  const rep = await person("Sales Rep");
+  const people = await api.get<{ items: { id: string; full_name: string }[] }>("/api/v1/people", {
+    query: { can: "orders.create", limit: 200 },
+  });
+  const repId = people.items.find((one) => one.full_name === rep.fullName)?.id;
+  expect(repId, "the rep is offered by list_people").toBeTruthy();
+  const van = await newVan(api, trading, "2");
+  const mine = await api.post<OrderBody>("/api/v1/orders", {
+    ...sale(trading, van.id, "packet", "2", true),
+    rep_id: repId,
+  });
+  const theirs = await api.post<OrderBody>("/api/v1/orders", sale(trading, van.id, "packet", "3", true));
+
+  await signIn("/orders", rep);
+  await expect(page.getByRole("link", { name: mine.number })).toBeVisible();
+  await expect(page.getByRole("link", { name: theirs.number })).toHaveCount(0);
+  await expect(page.getByLabel("Sold by")).toHaveCount(0);
+
+  await page.goto(`/orders/${theirs.id}`);
+  await expect(page.getByRole("heading", { name: "Order not found" })).toBeVisible();
+});
+
+test("an unpaid order offers Record payment with its figures; one paid in full says so and does not", async ({
+  page,
+  api,
+  trading,
+  signIn,
+}) => {
+  const van = await newVan(api, trading, "2");
+  // A customer of its own, so a payment settles this order and not an older invoice.
+  const buyer = await api.post<{ id: string }>("/api/v1/customers", { code: "ORD900", name: "Settle Kiosk" });
+  const order = await api.post<OrderBody>("/api/v1/orders", {
+    ...sale(trading, van.id, "packet", "4", true),
+    customer_id: buyer.id,
+  });
+  await signIn(`/orders/${order.id}`);
+
+  // The page's heading has the number in serial red.
+  await expect(page.getByRole("heading", { level: 1 }).locator(".text-serial")).toHaveText(order.number);
+  const unpaid = await api.get<{ paid: string; outstanding: string; settled: boolean }>(
+    `/api/v1/orders/${order.id}`,
+  );
+  expect(unpaid.settled).toBe(false);
+  const payment = page.locator("section").filter({ has: page.getByRole("heading", { name: "Payment" }) });
+  await expect(payment).toContainText(shown(unpaid.outstanding));
+  await expect(page.getByText("Paid in full")).toHaveCount(0);
+  const record = page.getByRole("link", { name: "Record payment" });
+  await expect(record).toHaveAttribute("href", /\/payments\/new\?customer=.+&order=/);
+
+  const paid = await api.post<{ id: string }>("/api/v1/payments", {
+    customer_id: buyer.id,
+    amount: unpaid.outstanding,
+    method: "cash",
+    allocations: [{ order_id: order.id, amount: unpaid.outstanding }],
+  });
+  await api.post(`/api/v1/payments/${paid.id}/confirm`, {});
+  const settled = await api.get<{ settled: boolean }>(`/api/v1/orders/${order.id}`);
+  expect(settled.settled, "the API says nothing is left to pay").toBe(true);
+
+  await page.reload();
+  await expect(page.getByText("Paid in full")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Record payment" })).toHaveCount(0);
+});
+
+test("the stamp presses in for a sale just made and not again after a reload", async ({
+  page,
+  api,
+  trading,
+  signIn,
+}) => {
+  const van = await newVan(api, trading, "2");
+  await signIn("/orders/new");
+  await chooseCustomer(page, trading.customer.name);
+  await page.getByLabel("Sold from").selectOption(van.id);
+  await page.getByRole("button", { name: "Add products" }).click();
+  await page.getByRole("button", { name: `Add ${trading.product.name}, Packet` }).click();
+  await expect(page.getByText("Stock is there for every product.")).toBeVisible();
+  await page.getByRole("button", { name: "Sell now" }).click();
+
+  await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
+  await expect(page.locator(".animate-stamp")).toHaveCount(1);
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.locator(".animate-stamp")).toHaveCount(0);
+});
+
+test("an address with a malformed id is simply not found, not an error", async ({ page, signIn }) => {
+  await signIn("/orders/abc");
+  await expect(page.getByRole("heading", { name: "Order not found" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.getByRole("link", { name: "Back to orders" }).click();
+  await expect(page).toHaveURL(/\/orders$/);
+});
+
+test("the customer picker is chosen from the keyboard: focus it, type the first letters, press Enter", async ({
+  page,
+  api,
+  signIn,
+}) => {
+  counter += 1;
+  const name = `Quill Kiosk ${Date.now().toString(36)}${counter}`;
+  await api.post("/api/v1/customers", { code: `Q${Date.now().toString(36)}${counter}`.toUpperCase(), name });
+  await signIn("/orders/new");
+
+  const picker = page.getByRole("button", { name: "Customer", exact: true });
+  await expect(picker).toContainText("Choose a customer");
+  await picker.focus();
+  await page.keyboard.type("Quill Ki");
+  await expect(page.locator("[cmdk-item]").filter({ hasText: name })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(picker).toContainText(name);
+});
+
+test("Sell now says in words what is still needed while it cannot be pressed", async ({
+  page,
+  api,
+  trading,
+  signIn,
+}) => {
+  const van = await newVan(api, trading, "1");
+  await signIn("/orders/new");
+  await expect(page.getByRole("button", { name: "Sell now" })).toBeDisabled();
+  await expect(page.getByText("Add a product to sell.")).toBeVisible();
+
+  await chooseCustomer(page, trading.customer.name);
+  await page.getByLabel("Sold from").selectOption(van.id);
+  await page.getByRole("button", { name: "Add products" }).click();
+  await page.getByRole("button", { name: `Add ${trading.product.name}, Carton` }).click();
+  await page.getByLabel(`Quantity of ${trading.product.name}, Carton`).fill("40");
+  await expect(page.getByRole("button", { name: "Sell now" })).toBeDisabled();
+  await expect(page.getByText("Not enough stock. Save as a draft or change the quantities.")).toBeVisible();
+});

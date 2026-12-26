@@ -1,17 +1,12 @@
 // One order as a document: its stamp, who sold what to whom, the lines, and what has been paid.
 // A draft can be confirmed or cancelled from here; both ask first, and the API's refusal is said in
-// the dialog it was asked from.
+// the dialog it was asked from. A refused change asks for the order again by itself.
 
-import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { Link, useLocation, useParams } from "react-router";
-import {
-  getReadOrderQueryKey,
-  useCancelOrder,
-  useConfirmOrder,
-  useReadOrder,
-} from "@/api/generated/endpoints/orders/orders";
-import type { OrderLineRead, OrderRead } from "@/api/generated/model";
+import { useEffect, useState } from "react";
+import { useLocation, useNavigate, useParams } from "react-router";
+import { useCancelOrder, useConfirmOrder, useReadOrder } from "@/api/generated/endpoints/orders/orders";
+import type { OrderLineRead, OrderStatus } from "@/api/generated/model";
+import { WarehouseKind } from "@/api/generated/model";
 import { ApiError } from "@/api/http";
 import { stampDetail, useCan, useCompany } from "@/lib";
 import {
@@ -31,10 +26,13 @@ import {
   Page,
   Panel,
   Problem,
-  problemText,
   Quantity,
+  Refusal,
+  Serial,
   Skeleton,
   Stamp,
+  Sums,
+  TextLink,
   When,
 } from "@/ui";
 import { placeKind } from "./words";
@@ -47,17 +45,23 @@ export function OrderPage() {
   const { id = "" } = useParams();
   const can = useCan();
   const { currencyLabel, timezone } = useCompany();
-  const queryClient = useQueryClient();
   const allowed = can("orders.view");
 
   const read = useReadOrder(id, { query: { enabled: allowed } });
   const confirm = useConfirmOrder();
   const cancel = useCancelOrder();
   const [asking, setAsking] = useState<Asking>(null);
-  // Set once the person has decided something on this page, so the stamp presses in once.
-  const [justDecided, setJustDecided] = useState(
-    Boolean((useLocation().state as { landed?: boolean } | null)?.landed),
+  // The status the person has just decided, here or on the sale form that brought them here, so
+  // that stamp presses in once. A reload or Back must not press it in again, so what the sale form
+  // left in the history entry is taken and the entry cleared.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [justDecided, setJustDecided] = useState<OrderStatus | null>(
+    (location.state as { landed?: OrderStatus } | null)?.landed ?? null,
   );
+  useEffect(() => {
+    if (location.state) void navigate(location.pathname + location.search, { replace: true, state: null });
+  }, [location, navigate]);
 
   if (!allowed) return <NoAccessPage />;
   if (read.error instanceof ApiError && read.error.status === 404) {
@@ -110,25 +114,11 @@ export function OrderPage() {
   const isDraft = order.status === "draft";
   const decide = can("orders.create") && isDraft;
 
-  /** The answer of a confirm or cancel is the order as it now stands: show it without waiting. */
-  function decided(next: OrderRead, message: string) {
-    queryClient.setQueryData(getReadOrderQueryKey(id), next);
+  /** The save marks the order out of date, so the page asks again and shows it as it now stands. */
+  function decided(status: OrderStatus, message: string) {
     setAsking(null);
-    setJustDecided(true);
+    setJustDecided(status);
     notify.done(message);
-  }
-
-  /** Whatever was asked, the API's answer has settled it: say why, and show the order as it is now. */
-  function refused(error: unknown) {
-    if (error instanceof ApiError && error.code === "wrong_status") {
-      setAsking(null);
-      void read.refetch();
-      notify.problem(error);
-    } else if (error instanceof ApiError && error.status === 404) {
-      setAsking(null);
-      void read.refetch();
-    }
-    // Any other refusal is shown in the dialog, which stays open.
   }
 
   const lineColumns: Column<OrderLineRead>[] = [
@@ -137,11 +127,7 @@ export function OrderPage() {
       header: "Product",
       essential: true,
       fill: true,
-      cell: (line) => (
-        <span title={line.product_name} className="whitespace-normal md:whitespace-nowrap">
-          {line.product_name}
-        </span>
-      ),
+      cell: (line) => line.product_name,
     },
     { id: "pack", header: "Pack", under: "product", cell: (line) => line.unit_name },
     {
@@ -178,7 +164,12 @@ export function OrderPage() {
 
   return (
     <Page
-      title={order.number}
+      title={`Order ${order.number}`}
+      heading={
+        <>
+          Order <Serial>{order.number}</Serial>
+        </>
+      }
       back={LIST}
       actions={
         <>
@@ -192,7 +183,7 @@ export function OrderPage() {
               Cancel order
             </Button>
           ) : null}
-          {order.status === "confirmed" && can("payments.create") ? (
+          {order.status === "confirmed" && !order.settled && can("payments.create") ? (
             <LinkButton to={`/payments/new?customer=${order.customer_id}&order=${order.id}`}>
               Record payment
             </LinkButton>
@@ -203,26 +194,30 @@ export function OrderPage() {
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <Panel title="Sale">
           <div className="mb-6 flex flex-wrap items-center gap-x-6 gap-y-3">
-            <Stamp tone={stamp.tone} size="lg" detail={detail} landing={justDecided}>
+            <Stamp
+              key={order.status}
+              tone={stamp.tone}
+              size="lg"
+              detail={detail}
+              landing={justDecided === order.status}
+            >
               {stamp.label}
             </Stamp>
           </div>
           <Facts columns={2}>
             <Fact label="Customer">
               {can("customers.view") ? (
-                <Link
-                  to={`/customers/${order.customer_id}`}
-                  className="underline decoration-carbon-soft underline-offset-4 hover:decoration-carbon"
-                >
-                  {order.customer.name}
-                </Link>
+                <TextLink to={`/customers/${order.customer_id}`}>{order.customer.name}</TextLink>
               ) : (
                 order.customer.name
               )}{" "}
               <span className="num text-ink-2">{order.customer.code}</span>
             </Fact>
             <Fact label="Sold from">
-              {order.warehouse.name} <span className="text-ink-2">({placeKind(order.warehouse.kind)})</span>
+              {order.warehouse.name}
+              {order.warehouse.kind === WarehouseKind.van ? null : (
+                <span className="text-ink-2"> ({placeKind(order.warehouse.kind)})</span>
+              )}
             </Fact>
             <Fact label="Sold by">{order.rep.full_name}</Fact>
             {order.created_by.id !== order.rep.id ? (
@@ -231,13 +226,11 @@ export function OrderPage() {
             <Fact label="Ordered">
               <When value={order.ordered_at} />
             </Fact>
-            <Fact label="Confirmed">
-              {order.confirmed_at ? (
+            {order.confirmed_at ? (
+              <Fact label="Confirmed">
                 <When value={order.confirmed_at} />
-              ) : (
-                <span className="text-ink-2">Not confirmed</span>
-              )}
-            </Fact>
+              </Fact>
+            ) : null}
             <Fact label="Price list">{order.price_list.name}</Fact>
             {order.note ? <Fact label="Note">{order.note}</Fact> : null}
           </Facts>
@@ -249,9 +242,15 @@ export function OrderPage() {
               <Fact label={`Paid (${currencyLabel})`}>
                 <Money value={order.paid} className="text-xl" />
               </Fact>
-              <Fact label={`Still to pay (${currencyLabel})`}>
-                {order.outstanding === null ? null : <Money value={order.outstanding} className="text-xl" />}
-              </Fact>
+              {order.settled ? (
+                <Fact label="Still to pay">Paid in full</Fact>
+              ) : (
+                <Fact label={`Still to pay (${currencyLabel})`}>
+                  {order.outstanding === null ? null : (
+                    <Money value={order.outstanding} className="text-xl" />
+                  )}
+                </Fact>
+              )}
             </Facts>
           </Panel>
         ) : null}
@@ -265,11 +264,14 @@ export function OrderPage() {
           rowKey={(line) => line.id}
           empty={<Empty title="No lines">This order has no lines.</Empty>}
         />
-        <dl className="ml-auto flex max-w-sm flex-col gap-1 border-t border-rule px-4 py-3">
-          <Row label={`Subtotal (${currencyLabel})`} value={order.subtotal} />
-          <Row label={`Tax (${currencyLabel})`} value={order.tax_total} />
-          <Row label={`Total (${currencyLabel})`} value={order.total} strong />
-        </dl>
+        <Sums
+          className="ml-auto border-t border-rule px-4 py-3"
+          items={[
+            { label: `Subtotal (${currencyLabel})`, value: <Money value={order.subtotal} /> },
+            { label: `Tax (${currencyLabel})`, value: <Money value={order.tax_total} /> },
+            { label: `Total (${currencyLabel})`, value: <Money value={order.total} />, total: true },
+          ]}
+        />
       </Panel>
 
       <Dialog
@@ -291,7 +293,9 @@ export function OrderPage() {
                 confirm.reset();
                 confirm.mutate(
                   { orderId: id },
-                  { onSuccess: (next) => decided(next, `${order.number} confirmed`), onError: refused },
+                  {
+                    onSuccess: (next) => decided(next.status, `${order.number} confirmed`),
+                  },
                 );
               }}
             >
@@ -320,7 +324,9 @@ export function OrderPage() {
                 cancel.reset();
                 cancel.mutate(
                   { orderId: id },
-                  { onSuccess: (next) => decided(next, `${order.number} cancelled`), onError: refused },
+                  {
+                    onSuccess: (next) => decided(next.status, `${order.number} cancelled`),
+                  },
                 );
               }}
             >
@@ -335,28 +341,5 @@ export function OrderPage() {
         {asking === "cancel" && action.error ? <Refusal error={action.error} /> : null}
       </Dialog>
     </Page>
-  );
-}
-
-function Row({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
-  return (
-    <div className="flex items-baseline justify-between gap-6">
-      <dt className="text-ink-2">{label}</dt>
-      <dd className={strong ? "text-lg font-bold" : "font-medium"}>
-        <Money value={value} />
-      </dd>
-    </div>
-  );
-}
-
-/** The API's sentence for a refusal, inside the dialog it came from. */
-function Refusal({ error }: { error: unknown }) {
-  return (
-    <p
-      role="alert"
-      className="rounded-md border border-ink-red bg-ink-red-wash px-3 py-2 font-medium text-ink-red"
-    >
-      {problemText(error)}
-    </p>
   );
 }

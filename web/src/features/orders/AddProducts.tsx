@@ -59,12 +59,12 @@ export function AddProducts({ customerId, warehouseId, added, onAdd, onFind, onC
       essential: true,
       fill: true,
       cell: (item) => (
-        <span title={item.product_name} className="whitespace-normal md:whitespace-nowrap">
+        <>
           {item.product_name}
-        </span>
+          <span className="num block text-sm text-ink-2">{item.sku}</span>
+        </>
       ),
     },
-    { id: "sku", header: "Code", cell: (item) => <span className="num">{item.sku}</span> },
     { id: "pack", header: "Pack", under: "product", cell: (item) => item.unit_name },
     {
       id: "price",
@@ -131,13 +131,13 @@ export function AddProducts({ customerId, warehouseId, added, onAdd, onFind, onC
             />
             <Checkbox
               label="Only what is in stock"
-              hint="Prices exclude tax."
               checked={inStock}
               onChange={(event) => {
                 setInStock(event.target.checked);
                 setPage(1);
               }}
             />
+            <p className="text-sm text-ink-2 sm:ml-auto">Prices are before tax.</p>
           </div>
           <DataTable
             caption="What can be sold"
