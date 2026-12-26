@@ -2,7 +2,6 @@
 // It is the one list that mixes desks, so rows carry the copy tints: white for sales, pink for
 // accounts, yellow for stores.
 
-import { Link } from "react-router";
 import type { BookEntry, PageBookEntry } from "@/api/generated/model";
 import { type Paging, shortName, useCan, useCompany } from "@/lib";
 import {
@@ -16,6 +15,7 @@ import {
   paymentStamp,
   Quantity,
   Serial,
+  SerialLink,
   Stamp,
   type Tint,
   When,
@@ -57,19 +57,13 @@ function documentAddress(entry: BookEntry, seesStock: boolean): string | null {
 
 function DocumentNumber({ entry, seesStock }: { entry: BookEntry; seesStock: boolean }) {
   const to = documentAddress(entry, seesStock);
-  const number = entry.number ? <Serial>{entry.number}</Serial> : null;
   return (
     <>
-      {number && to ? (
-        <Link
-          to={to}
-          className="rounded-sm underline decoration-serial/35 underline-offset-4 hover:decoration-serial"
-        >
-          {number}
-        </Link>
-      ) : (
-        number
-      )}
+      {entry.number && to ? (
+        <SerialLink to={to}>{entry.number}</SerialLink>
+      ) : entry.number ? (
+        <Serial>{entry.number}</Serial>
+      ) : null}
       {/* On a narrow screen the time and the kind have no column of their own, and the day is read in
           time order, so they are written here, under the number. */}
       <span className="block text-sm text-ink-2 md:hidden">

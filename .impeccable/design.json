@@ -1,0 +1,595 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-26T05:17:51Z",
+  "title": "Design System: Tandaza",
+  "extensions": {
+    "colorMeta": {
+      "carbon": {
+        "role": "primary",
+        "displayName": "Carbon",
+        "canonical": "oklch(28.6% 0.082 274.4)",
+        "tonalRamp": [
+          "oklch(15% 0.027 274.4)",
+          "oklch(27% 0.06 274.4)",
+          "oklch(39% 0.082 274.4)",
+          "oklch(51% 0.082 274.4)",
+          "oklch(63% 0.082 274.4)",
+          "oklch(75% 0.082 274.4)",
+          "oklch(86% 0.052 274.4)",
+          "oklch(95% 0.019 274.4)"
+        ]
+      },
+      "carbon-deep": {
+        "role": "primary",
+        "displayName": "Carbon Deep",
+        "canonical": "oklch(23.5% 0.067 274.0)",
+        "tonalRamp": [
+          "oklch(15% 0.022 274.0)",
+          "oklch(27% 0.049 274.0)",
+          "oklch(39% 0.067 274.0)",
+          "oklch(51% 0.067 274.0)",
+          "oklch(63% 0.067 274.0)",
+          "oklch(75% 0.067 274.0)",
+          "oklch(86% 0.042 274.0)",
+          "oklch(95% 0.015 274.0)"
+        ]
+      },
+      "carbon-soft": {
+        "role": "primary",
+        "displayName": "Carbon Soft",
+        "canonical": "oklch(85.2% 0.039 280.7)",
+        "tonalRamp": [
+          "oklch(15% 0.013 280.7)",
+          "oklch(27% 0.029 280.7)",
+          "oklch(39% 0.039 280.7)",
+          "oklch(51% 0.039 280.7)",
+          "oklch(63% 0.039 280.7)",
+          "oklch(75% 0.039 280.7)",
+          "oklch(86% 0.025 280.7)",
+          "oklch(95% 0.009 280.7)"
+        ]
+      },
+      "carbon-line": {
+        "role": "primary",
+        "displayName": "Carbon Line",
+        "canonical": "oklch(43.1% 0.093 276.4)",
+        "tonalRamp": [
+          "oklch(15% 0.031 276.4)",
+          "oklch(27% 0.068 276.4)",
+          "oklch(39% 0.093 276.4)",
+          "oklch(51% 0.093 276.4)",
+          "oklch(63% 0.093 276.4)",
+          "oklch(75% 0.093 276.4)",
+          "oklch(86% 0.059 276.4)",
+          "oklch(95% 0.021 276.4)"
+        ]
+      },
+      "carbon-field": {
+        "role": "primary",
+        "displayName": "Carbon Field",
+        "canonical": "oklch(33.9% 0.091 274.0)",
+        "tonalRamp": [
+          "oklch(15% 0.03 274.0)",
+          "oklch(27% 0.067 274.0)",
+          "oklch(39% 0.091 274.0)",
+          "oklch(51% 0.091 274.0)",
+          "oklch(63% 0.091 274.0)",
+          "oklch(75% 0.091 274.0)",
+          "oklch(86% 0.058 274.0)",
+          "oklch(95% 0.021 274.0)"
+        ]
+      },
+      "carbon-wash": {
+        "role": "primary",
+        "displayName": "Carbon Wash",
+        "canonical": "oklch(95.0% 0.014 277.1)",
+        "tonalRamp": [
+          "oklch(15% 0.005 277.1)",
+          "oklch(27% 0.01 277.1)",
+          "oklch(39% 0.014 277.1)",
+          "oklch(51% 0.014 277.1)",
+          "oklch(63% 0.014 277.1)",
+          "oklch(75% 0.014 277.1)",
+          "oklch(86% 0.009 277.1)",
+          "oklch(95% 0.003 277.1)"
+        ]
+      },
+      "serial": {
+        "role": "secondary",
+        "displayName": "Serial Red",
+        "canonical": "oklch(53.0% 0.207 22.3)",
+        "tonalRamp": [
+          "oklch(15% 0.069 22.3)",
+          "oklch(27% 0.152 22.3)",
+          "oklch(39% 0.207 22.3)",
+          "oklch(51% 0.207 22.3)",
+          "oklch(63% 0.207 22.3)",
+          "oklch(75% 0.207 22.3)",
+          "oklch(86% 0.132 22.3)",
+          "oklch(95% 0.047 22.3)"
+        ]
+      },
+      "copy-pink": {
+        "role": "tertiary",
+        "displayName": "Accounts' Pink",
+        "canonical": "oklch(92.0% 0.033 6.0)",
+        "tonalRamp": [
+          "oklch(15% 0.011 6.0)",
+          "oklch(27% 0.024 6.0)",
+          "oklch(39% 0.033 6.0)",
+          "oklch(51% 0.033 6.0)",
+          "oklch(63% 0.033 6.0)",
+          "oklch(75% 0.033 6.0)",
+          "oklch(86% 0.021 6.0)",
+          "oklch(95% 0.007 6.0)"
+        ]
+      },
+      "copy-yellow": {
+        "role": "tertiary",
+        "displayName": "Stores' Yellow",
+        "canonical": "oklch(95.0% 0.073 98.3)",
+        "tonalRamp": [
+          "oklch(15% 0.024 98.3)",
+          "oklch(27% 0.053 98.3)",
+          "oklch(39% 0.073 98.3)",
+          "oklch(51% 0.073 98.3)",
+          "oklch(63% 0.073 98.3)",
+          "oklch(75% 0.073 98.3)",
+          "oklch(86% 0.046 98.3)",
+          "oklch(95% 0.017 98.3)"
+        ]
+      },
+      "ink-violet": {
+        "role": "tertiary",
+        "displayName": "Violet Ink",
+        "canonical": "oklch(45.6% 0.158 291.4)",
+        "tonalRamp": [
+          "oklch(15% 0.053 291.4)",
+          "oklch(27% 0.116 291.4)",
+          "oklch(39% 0.158 291.4)",
+          "oklch(51% 0.158 291.4)",
+          "oklch(63% 0.158 291.4)",
+          "oklch(75% 0.158 291.4)",
+          "oklch(86% 0.101 291.4)",
+          "oklch(95% 0.036 291.4)"
+        ]
+      },
+      "ink-green": {
+        "role": "tertiary",
+        "displayName": "Green Ink",
+        "canonical": "oklch(47.2% 0.104 155.4)",
+        "tonalRamp": [
+          "oklch(15% 0.035 155.4)",
+          "oklch(27% 0.076 155.4)",
+          "oklch(39% 0.104 155.4)",
+          "oklch(51% 0.104 155.4)",
+          "oklch(63% 0.104 155.4)",
+          "oklch(75% 0.104 155.4)",
+          "oklch(86% 0.066 155.4)",
+          "oklch(95% 0.024 155.4)"
+        ]
+      },
+      "ink-red": {
+        "role": "tertiary",
+        "displayName": "Red Ink",
+        "canonical": "oklch(52.7% 0.189 28.9)",
+        "tonalRamp": [
+          "oklch(15% 0.063 28.9)",
+          "oklch(27% 0.139 28.9)",
+          "oklch(39% 0.189 28.9)",
+          "oklch(51% 0.189 28.9)",
+          "oklch(63% 0.189 28.9)",
+          "oklch(75% 0.189 28.9)",
+          "oklch(86% 0.12 28.9)",
+          "oklch(95% 0.043 28.9)"
+        ]
+      },
+      "ink-red-wash": {
+        "role": "tertiary",
+        "displayName": "Red Ink Wash",
+        "canonical": "oklch(95.5% 0.016 22.1)",
+        "tonalRamp": [
+          "oklch(15% 0.005 22.1)",
+          "oklch(27% 0.012 22.1)",
+          "oklch(39% 0.016 22.1)",
+          "oklch(51% 0.016 22.1)",
+          "oklch(63% 0.016 22.1)",
+          "oklch(75% 0.016 22.1)",
+          "oklch(86% 0.01 22.1)",
+          "oklch(95% 0.004 22.1)"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "oklch(98.8% 0.003 106.4)",
+        "tonalRamp": [
+          "oklch(15% 0.001 106.4)",
+          "oklch(27% 0.002 106.4)",
+          "oklch(39% 0.003 106.4)",
+          "oklch(51% 0.003 106.4)",
+          "oklch(63% 0.003 106.4)",
+          "oklch(75% 0.003 106.4)",
+          "oklch(86% 0.002 106.4)",
+          "oklch(95% 0.001 106.4)"
+        ]
+      },
+      "page": {
+        "role": "neutral",
+        "displayName": "Page",
+        "canonical": "oklch(100.0% 0.0 89.9)",
+        "tonalRamp": [
+          "oklch(15% 0.0 89.9)",
+          "oklch(27% 0.0 89.9)",
+          "oklch(39% 0.0 89.9)",
+          "oklch(51% 0.0 89.9)",
+          "oklch(63% 0.0 89.9)",
+          "oklch(75% 0.0 89.9)",
+          "oklch(86% 0.0 89.9)",
+          "oklch(95% 0.0 89.9)"
+        ]
+      },
+      "hover": {
+        "role": "neutral",
+        "displayName": "Hover",
+        "canonical": "oklch(96.6% 0.005 106.5)",
+        "tonalRamp": [
+          "oklch(15% 0.002 106.5)",
+          "oklch(27% 0.004 106.5)",
+          "oklch(39% 0.005 106.5)",
+          "oklch(51% 0.005 106.5)",
+          "oklch(63% 0.005 106.5)",
+          "oklch(75% 0.005 106.5)",
+          "oklch(86% 0.003 106.5)",
+          "oklch(95% 0.001 106.5)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "oklch(23.5% 0.025 277.5)",
+        "tonalRamp": [
+          "oklch(15% 0.008 277.5)",
+          "oklch(27% 0.018 277.5)",
+          "oklch(39% 0.025 277.5)",
+          "oklch(51% 0.025 277.5)",
+          "oklch(63% 0.025 277.5)",
+          "oklch(75% 0.025 277.5)",
+          "oklch(86% 0.016 277.5)",
+          "oklch(95% 0.006 277.5)"
+        ]
+      },
+      "ink-2": {
+        "role": "neutral",
+        "displayName": "Second Ink",
+        "canonical": "oklch(47.2% 0.033 276.2)",
+        "tonalRamp": [
+          "oklch(15% 0.011 276.2)",
+          "oklch(27% 0.024 276.2)",
+          "oklch(39% 0.033 276.2)",
+          "oklch(51% 0.033 276.2)",
+          "oklch(63% 0.033 276.2)",
+          "oklch(75% 0.033 276.2)",
+          "oklch(86% 0.021 276.2)",
+          "oklch(95% 0.007 276.2)"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "canonical": "oklch(89.4% 0.008 98.9)",
+        "tonalRamp": [
+          "oklch(15% 0.003 98.9)",
+          "oklch(27% 0.006 98.9)",
+          "oklch(39% 0.008 98.9)",
+          "oklch(51% 0.008 98.9)",
+          "oklch(63% 0.008 98.9)",
+          "oklch(75% 0.008 98.9)",
+          "oklch(86% 0.005 98.9)",
+          "oklch(95% 0.002 98.9)"
+        ]
+      },
+      "edge": {
+        "role": "neutral",
+        "displayName": "Edge",
+        "canonical": "oklch(64.6% 0.021 279.3)",
+        "tonalRamp": [
+          "oklch(15% 0.007 279.3)",
+          "oklch(27% 0.015 279.3)",
+          "oklch(39% 0.021 279.3)",
+          "oklch(51% 0.021 279.3)",
+          "oklch(63% 0.021 279.3)",
+          "oklch(75% 0.021 279.3)",
+          "oklch(86% 0.013 279.3)",
+          "oklch(95% 0.005 279.3)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "wordmark": {
+        "displayName": "Wordmark",
+        "purpose": "\"Tandaza\" on the carbon bar. Type only; there is no logo."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "The page's name, one per page."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "The heading of a panel or of a group of fields."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Everything else; 600 for links, buttons and field labels."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Column headings, in sentence case."
+      },
+      "note": {
+        "displayName": "Note",
+        "purpose": "Hints, the line under a figure, the quiet line beside a page's name."
+      },
+      "figure": {
+        "displayName": "Figure",
+        "purpose": "Money, quantities, dates and clock times; right-aligned in tables."
+      },
+      "figure-total": {
+        "displayName": "Total Figure",
+        "purpose": "The three figures at the foot of the day's page."
+      },
+      "serial": {
+        "displayName": "Serial",
+        "purpose": "Document numbers, always in serial red."
+      },
+      "stamp": {
+        "displayName": "Stamp",
+        "purpose": "The word on a small stamp, in capitals."
+      },
+      "stamp-large": {
+        "displayName": "Large Stamp",
+        "purpose": "The word on the large, turned stamp."
+      }
+    },
+    "shadows": [
+      {
+        "name": "float",
+        "value": "0 1px 2px rgb(27 29 42 / 0.08), 0 10px 28px rgb(27 29 42 / 0.16)",
+        "purpose": "Only for what floats above the page: a dialog, a menu, a picker's list, the menu sheet, a message, a bar of actions held to the bottom of the window."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "The one curve, for every state change."
+      },
+      {
+        "name": "state-change",
+        "value": "150ms",
+        "purpose": "Colour changes on hover, focus and selection; a table dimming while its next rows load."
+      },
+      {
+        "name": "stamp-land",
+        "value": "180ms cubic-bezier(0.16, 1, 0.3, 1) both; from opacity 0.6, scale 1.12, rotate -5deg",
+        "purpose": "Played once on a stamp when the person has just made the decision it records. It never moves again."
+      },
+      {
+        "name": "pulse",
+        "value": "1.4s ease-in-out infinite; opacity to 0.45 at the midpoint",
+        "purpose": "The loading shape, while what it stands for is on its way."
+      },
+      {
+        "name": "spin",
+        "value": "1s linear infinite",
+        "purpose": "The small spinner in a button whose action is under way."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "animation-duration and transition-duration 0.001ms, one iteration",
+        "purpose": "Under prefers-reduced-motion every animation and transition is cut to nothing."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "bar",
+        "value": "1120px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
+      },
+      {
+        "name": "wide",
+        "value": "1360px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one thing the page is for. At most one per view.",
+      "html": "<button class=\"ds-btn-primary\">Record payment</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 6px; font-family: var(--font-sans, \"Atkinson Hyperlegible Next Variable\", ui-sans-serif, system-ui, sans-serif); font-size: 0.9375rem; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1); border: none; background: var(--color-carbon, #1f2552); color: var(--color-page, #ffffff); } .ds-btn-primary:hover, .ds-btn-primary:active { background: var(--color-carbon-deep, #151a3d); } .ds-btn-primary:focus-visible { outline: 3px solid var(--color-carbon, #1f2552); outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Any other action. The default.",
+      "html": "<button class=\"ds-btn-secondary\">Edit</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 6px; font-family: var(--font-sans, \"Atkinson Hyperlegible Next Variable\", ui-sans-serif, system-ui, sans-serif); font-size: 0.9375rem; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1); border: 1px solid var(--color-edge, #8b8d9b); background: var(--color-page, #ffffff); color: var(--color-ink, #1b1d2a); } .ds-btn-secondary:hover { background: var(--color-hover, #f4f4f0); } .ds-btn-secondary:active { background: var(--color-rule, #dddcd6); } .ds-btn-secondary:focus-visible { outline: 3px solid var(--color-carbon, #1f2552); outline-offset: 2px; }"
+    },
+    {
+      "name": "Quiet Button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "A way out, or a minor action beside a primary one. Reads as a link with a button's hit area.",
+      "html": "<button class=\"ds-btn-quiet\">Back to today</button>",
+      "css": ".ds-btn-quiet { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 6px; font-family: var(--font-sans, \"Atkinson Hyperlegible Next Variable\", ui-sans-serif, system-ui, sans-serif); font-size: 0.9375rem; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1); border: none; background: transparent; color: var(--color-carbon, #1f2552); text-decoration: underline; text-decoration-color: var(--color-carbon-soft, #c9cce8); text-underline-offset: 4px; } .ds-btn-quiet:hover { background: var(--color-carbon-wash, #eceef8); text-decoration-color: var(--color-carbon, #1f2552); } .ds-btn-quiet:focus-visible { outline: 3px solid var(--color-carbon, #1f2552); outline-offset: 2px; }"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Something that undoes or refuses: reject a payment, switch a record off.",
+      "html": "<button class=\"ds-btn-danger\">Reject</button>",
+      "css": ".ds-btn-danger { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 6px; font-family: var(--font-sans, \"Atkinson Hyperlegible Next Variable\", ui-sans-serif, system-ui, sans-serif); font-size: 0.9375rem; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1); border: 1px solid var(--color-ink-red, #c0281f); background: var(--color-page, #ffffff); color: var(--color-ink-red, #c0281f); } .ds-btn-danger:hover, .ds-btn-danger:active { background: var(--color-ink-red-wash, #fbeceb); } .ds-btn-danger:focus-visible { outline: 3px solid var(--color-carbon, #1f2552); outline-offset: 2px; }"
+    },
+    {
+      "name": "Carbon Bar",
+      "kind": "nav",
+      "refersTo": "bar",
+      "description": "The bar every signed-in page sits under: the name, the company, the sections, search, the bar's own primary action.",
+      "html": "<header class=\"ds-bar\"><a class=\"ds-bar-name\" href=\"#\">Tandaza</a><span class=\"ds-bar-company\">Demo Distributors Ltd</span><nav class=\"ds-bar-sections\"><a href=\"#\" aria-current=\"page\">Today</a><a href=\"#\">Sales</a><a href=\"#\">Customers</a><a href=\"#\">Inventory</a></nav><span class=\"ds-bar-space\"></span><input class=\"ds-bar-search\" type=\"search\" placeholder=\"Order, customer or product\" aria-label=\"Search orders, customers and products\"><a class=\"ds-bar-action\" href=\"#\">New sale</a></header>",
+      "css": ".ds-bar { display: flex; align-items: center; gap: 12px; height: 64px; padding: 0 24px; background: var(--color-carbon, #1f2552); color: var(--color-page, #ffffff); font-family: var(--font-sans, \"Atkinson Hyperlegible Next Variable\", ui-sans-serif, system-ui, sans-serif); font-size: 0.9375rem; } .ds-bar-name { font-size: 1.25rem; font-weight: 800; letter-spacing: 0.01em; color: var(--color-page, #ffffff); text-decoration: none; } .ds-bar-company { margin-left: 4px; padding-left: 16px; border-left: 1px solid var(--color-carbon-line, #434a82); font-size: 0.875rem; color: var(--color-carbon-soft, #c9cce8); white-space: nowrap; } .ds-bar-sections { display: flex; align-self: stretch; margin-left: 8px; } .ds-bar-sections a { display: flex; align-items: center; padding: 0 8px; border-top: 3px solid transparent; border-bottom: 3px solid transparent; font-weight: 600; color: var(--color-carbon-soft, #c9cce8); text-decoration: none; white-space: nowrap; transition: color 150ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-bar-sections a:hover { color: var(--color-page, #ffffff); } .ds-bar-sections a[aria-current] { color: var(--color-page, #ffffff); border-bottom-color: var(--color-page, #ffffff); } .ds-bar-space { flex: 1; } .ds-bar-search { width: 256px; height: 40px; padding: 0 12px; border: 1px solid var(--color-carbon-line, #434a82); border-radius: 6px; background: var(--color-carbon-field, #2a3266); color: var(--color-page, #ffffff); font: inherit; font-size: 0.875rem; transition: border-color 150ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-bar-search::placeholder { color: var(--color-carbon-soft, #c9cce8); } .ds-bar-search:hover { border-color: var(--color-carbon-soft, #c9cce8); } .ds-bar-action { display: inline-flex; align-items: center; height: 40px; padding: 0 16px; border-radius: 6px; background: var(--color-page, #ffffff); color: var(--color-carbon, #1f2552); font-weight: 600; text-decoration: none; white-space: nowrap; transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-bar-action:hover { background: var(--color-carbon-wash, #eceef8); } .ds-bar a:focus-visible, .ds-bar-search:focus-visible { outline: 3px solid var(--color-copy-yellow, #fbf0b8); outline-offset: 2px; }"
+    },
+    {
+      "name": "Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "A label, its control and its hint; and the same field after the server refused its value.",
+      "html": "<div class=\"ds-fields\"><div class=\"ds-field\"><label for=\"ds-f1\">Phone <span class=\"ds-field-optional\">optional</span></label><input id=\"ds-f1\" class=\"ds-input\" type=\"text\" value=\"0712 345 678\"><p class=\"ds-field-hint\">The number the rep calls before a delivery.</p></div><div class=\"ds-field\"><label for=\"ds-f2\">Credit limit</label><input id=\"ds-f2\" class=\"ds-input ds-input-figure\" type=\"text\" inputmode=\"decimal\" value=\"-500.00\" aria-invalid=\"true\"><p class=\"ds-field-error\">A credit limit cannot be below zero.</p></div></div>",
+      "css": ".ds-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 24px; font-family: var(--font-sans, \"Atkinson Hyperlegible Next Variable\", ui-sans-serif, system-ui, sans-serif); font-size: 0.9375rem; color: var(--color-ink, #1b1d2a); } .ds-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; } .ds-field label { font-weight: 600; } .ds-field-optional { font-weight: 400; color: var(--color-ink-2, #565a6e); } .ds-input { width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--color-edge, #8b8d9b); border-radius: 6px; background: var(--color-page, #ffffff); color: var(--color-ink, #1b1d2a); font: inherit; transition: border-color 150ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-input:hover { border-color: var(--color-ink-2, #565a6e); } .ds-input:focus-visible { outline: 3px solid var(--color-carbon, #1f2552); outline-offset: 2px; } .ds-input-figure { font-family: var(--font-mono, \"Atkinson Hyperlegible Mono Variable\", ui-monospace, \"SF Mono\", Menlo, monospace); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; text-align: right; } .ds-input[aria-invalid='true'] { border-color: var(--color-ink-red, #c0281f); background: var(--color-ink-red-wash, #fbeceb); } .ds-field-hint { margin: 0; font-size: 0.875rem; color: var(--color-ink-2, #565a6e); } .ds-field-error { margin: 0; font-size: 0.875rem; font-weight: 500; color: var(--color-ink-red, #c0281f); }"
+    },
+    {
+      "name": "Stamps",
+      "kind": "chip",
+      "refersTo": "stamp-confirmed",
+      "description": "The state of a document, or stock running low, in a list: the word in capitals inside an outline, in that state's ink.",
+      "html": "<span class=\"ds-stamps\"><span class=\"ds-stamp ds-stamp-confirmed\">Confirmed</span><span class=\"ds-stamp ds-stamp-settled\">Confirmed</span><span class=\"ds-stamp ds-stamp-rejected\">Rejected</span><span class=\"ds-stamp ds-stamp-rejected\">Low</span><span class=\"ds-stamp ds-stamp-pending\">Waiting</span><span class=\"ds-stamp ds-stamp-void\">Cancelled</span></span>",
+      "css": ".ds-stamps { display: inline-flex; flex-wrap: wrap; gap: 12px; } .ds-stamp { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border: 1.5px solid; border-radius: 4px; font-family: var(--font-sans, \"Atkinson Hyperlegible Next Variable\", ui-sans-serif, system-ui, sans-serif); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; } .ds-stamp-confirmed { color: var(--color-ink-violet, #5b3fa6); border-color: var(--color-ink-violet, #5b3fa6); } .ds-stamp-settled { color: var(--color-ink-green, #1a6c41); border-color: var(--color-ink-green, #1a6c41); } .ds-stamp-rejected { color: var(--color-ink-red, #c0281f); border-color: var(--color-ink-red, #c0281f); } .ds-stamp-pending { color: var(--color-ink-2, #565a6e); border-color: var(--color-ink-2, #565a6e); border-style: dashed; } .ds-stamp-void { color: var(--color-ink-2, #565a6e); border-color: var(--color-ink-2, #565a6e); text-decoration: line-through; }"
+    },
+    {
+      "name": "Large Stamp",
+      "kind": "custom",
+      "refersTo": "stamp-large",
+      "description": "On a document's own page: turned 2 degrees, with the date and who stamped it. One to a view. Hover the frame to see it land.",
+      "html": "<div class=\"ds-stamp-stage\"><span class=\"ds-stamp-lg\"><span class=\"ds-stamp-lg-word\">Rejected</span><span class=\"ds-stamp-lg-detail\">17 Dec, D. Admin</span></span></div>",
+      "css": ".ds-stamp-stage { padding: 20px 24px; } .ds-stamp-lg { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 20px; border: 3px solid var(--color-ink-red, #c0281f); border-radius: 6px; outline: 1px solid currentColor; outline-offset: -6px; color: var(--color-ink-red, #c0281f); rotate: -2deg; font-family: var(--font-sans, \"Atkinson Hyperlegible Next Variable\", ui-sans-serif, system-ui, sans-serif); } .ds-stamp-lg-word { font-size: 2rem; line-height: 1.25; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; } .ds-stamp-lg-detail { font-family: var(--font-mono, \"Atkinson Hyperlegible Mono Variable\", ui-monospace, \"SF Mono\", Menlo, monospace); font-variant-numeric: tabular-nums; font-size: 0.875rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; } @keyframes ds-stamp-land { from { opacity: 0.6; scale: 1.12; rotate: -5deg; } } .ds-stamp-stage:hover .ds-stamp-lg { animation: ds-stamp-land 180ms cubic-bezier(0.16, 1, 0.3, 1) both; } @media (prefers-reduced-motion: reduce) { .ds-stamp-stage:hover .ds-stamp-lg { animation: none; } }"
+    },
+    {
+      "name": "The Day's Book",
+      "kind": "card",
+      "refersTo": "table-row",
+      "description": "A list that mixes desks, in a white panel: serial numbers, copy tints, mono figures and stamps. Only the white row changes under the pointer.",
+      "html": "<section class=\"ds-book\"><table><thead><tr><th>Time</th><th>No.</th><th>Document</th><th class=\"ds-book-fill\">Outlet or store</th><th class=\"ds-book-end\">Amount (KSh)</th><th>Status</th></tr></thead><tbody><tr><td class=\"ds-book-num ds-book-quiet\">14:32</td><td><a class=\"ds-book-serial\" href=\"#\">SO-000127</a></td><td>Order</td><td class=\"ds-book-fill\">Faraja Supermarket Umoja</td><td class=\"ds-book-num ds-book-end\">5,568.00</td><td><span class=\"ds-book-stamp ds-book-violet\">Confirmed</span></td></tr><tr class=\"ds-book-accounts\"><td class=\"ds-book-num ds-book-quiet\">14:10</td><td><a class=\"ds-book-serial\" href=\"#\">RC-000088</a></td><td>M-Pesa payment</td><td class=\"ds-book-fill\">Baraka Kiosk</td><td class=\"ds-book-num ds-book-end\">2,400.00</td><td><span class=\"ds-book-stamp ds-book-green\">Confirmed</span></td></tr><tr class=\"ds-book-accounts\"><td class=\"ds-book-num ds-book-quiet\">13:47</td><td><a class=\"ds-book-serial\" href=\"#\">RC-000087</a></td><td>Cheque payment</td><td class=\"ds-book-fill\">Mwangaza Wholesalers</td><td class=\"ds-book-num ds-book-end\">12,000.00</td><td><span class=\"ds-book-stamp ds-book-waiting\">Waiting</span></td></tr><tr class=\"ds-book-stores\"><td class=\"ds-book-num ds-book-quiet\">07:15</td><td><a class=\"ds-book-serial\" href=\"#\">TR-000031</a></td><td>Stock moved</td><td class=\"ds-book-fill\">Main store to Van 2</td><td class=\"ds-book-end ds-book-quiet\"><span class=\"ds-book-num\">480</span> units</td><td></td></tr></tbody></table></section>",
+      "css": ".ds-book { overflow: hidden; border: 1px solid var(--color-rule, #dddcd6); border-radius: 8px; background: var(--color-page, #ffffff); font-family: var(--font-sans, \"Atkinson Hyperlegible Next Variable\", ui-sans-serif, system-ui, sans-serif); font-size: 0.9375rem; color: var(--color-ink, #1b1d2a); } .ds-book table { width: 100%; border-collapse: collapse; text-align: left; } .ds-book th { height: 40px; padding: 0 12px; font-size: 0.875rem; font-weight: 700; white-space: nowrap; } .ds-book td { height: 48px; padding: 8px 12px; border-top: 1px solid var(--color-rule, #dddcd6); white-space: nowrap; } .ds-book .ds-book-fill { width: 100%; white-space: normal; overflow-wrap: anywhere; } .ds-book .ds-book-end { text-align: right; } .ds-book tbody tr { transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-book tbody tr:hover { background: var(--color-hover, #f4f4f0); } .ds-book tbody tr.ds-book-accounts, .ds-book tbody tr.ds-book-accounts:hover { background: var(--color-copy-pink, #f9dce1); } .ds-book tbody tr.ds-book-stores, .ds-book tbody tr.ds-book-stores:hover { background: var(--color-copy-yellow, #fbf0b8); } .ds-book-num { font-family: var(--font-mono, \"Atkinson Hyperlegible Mono Variable\", ui-monospace, \"SF Mono\", Menlo, monospace); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; } .ds-book-quiet { color: var(--color-ink-2, #565a6e); } .ds-book-serial { font-family: var(--font-mono, \"Atkinson Hyperlegible Mono Variable\", ui-monospace, \"SF Mono\", Menlo, monospace); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; font-weight: 600; color: var(--color-serial, #c8102e); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--color-serial, #c8102e) 35%, transparent); text-underline-offset: 4px; border-radius: 4px; } .ds-book-serial:hover { text-decoration-color: var(--color-serial, #c8102e); } .ds-book-serial:focus-visible { outline: 3px solid var(--color-carbon, #1f2552); outline-offset: 2px; } .ds-book-stamp { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border: 1.5px solid; border-radius: 4px; font-family: var(--font-sans, \"Atkinson Hyperlegible Next Variable\", ui-sans-serif, system-ui, sans-serif); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; } .ds-book-violet { color: var(--color-ink-violet, #5b3fa6); border-color: var(--color-ink-violet, #5b3fa6); } .ds-book-green { color: var(--color-ink-green, #1a6c41); border-color: var(--color-ink-green, #1a6c41); } .ds-book-waiting { color: var(--color-ink-2, #565a6e); border-color: var(--color-ink-2, #565a6e); border-style: dashed; }"
+    },
+    {
+      "name": "Page Total",
+      "kind": "custom",
+      "refersTo": "panel",
+      "description": "The foot of the day's page: figures under a double rule, with the result of the sum ruled off.",
+      "html": "<section class=\"ds-total\"><dl><div><dt>Sold</dt><dd><span class=\"ds-total-figure\">84,320.00</span><span class=\"ds-total-note\">31 orders across 4 vans and stores</span></dd></div><span class=\"ds-total-sign\" aria-hidden=\"true\">&minus;</span><div><dt>Collected</dt><dd><span class=\"ds-total-figure\">61,150.00</span><span class=\"ds-total-note\">paid so far against today's orders</span></dd></div><span class=\"ds-total-sign\" aria-hidden=\"true\">=</span><div><dt>Out on credit</dt><dd><span class=\"ds-total-figure ds-total-result\">23,170.00</span><span class=\"ds-total-note\">still owed on today's orders</span></dd></div></dl></section>",
+      "css": ".ds-total { padding: 16px 20px; border: 1px solid var(--color-rule, #dddcd6); border-radius: 8px; background: var(--color-page, #ffffff); font-family: var(--font-sans, \"Atkinson Hyperlegible Next Variable\", ui-sans-serif, system-ui, sans-serif); font-size: 0.9375rem; color: var(--color-ink, #1b1d2a); } .ds-total dl { display: flex; align-items: flex-start; gap: 20px; margin: 0; padding-top: 12px; border-top: 3px double var(--color-ink, #1b1d2a); } .ds-total dl > div { flex: 1; min-width: 0; } .ds-total dt { font-weight: 700; } .ds-total dd { margin: 0; } .ds-total-figure { font-family: var(--font-mono, \"Atkinson Hyperlegible Mono Variable\", ui-monospace, \"SF Mono\", Menlo, monospace); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; font-size: 1.75rem; line-height: 2.1rem; font-weight: 600; } .ds-total-result { padding-bottom: 2px; border-bottom: 3px double var(--color-ink, #1b1d2a); } .ds-total-note { display: block; margin-top: 4px; font-size: 0.875rem; color: var(--color-ink-2, #565a6e); } .ds-total-sign { margin-top: 24px; font-size: 1.75rem; line-height: 1; font-weight: 700; color: var(--color-ink-2, #565a6e); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Duplicate Book",
+    "overview": "The system is named in the code after the carbon-copy delivery and receipt books traders write in. Every sale, payment and stock movement is a numbered page in the company's book, and what was decided about it is a rubber stamp. A carbon-blue bar runs across the top; under it, white pages lie on a paper ground. The book lends the screen four things and no more: its type, its palette, its density and one signature, the stamp.\n\nIt is a working surface for a desk in daylight. Lists are tables in white pages, forms are pages of their own, and every figure that is data is set in the mono face so columns line up. Rows are generous (48px at the least), controls are 40px, body text is 15px, and nothing is smaller than 12px. Colour is not decoration here: each one has a single job, and a screen that is all one kind of thing stays white. The system was chosen against the category's stat-card dashboard beside a grey side rail; the day is read as a list in time order with its total ruled off at the foot.\n\nMotion marks a decision. A stamp presses in once when the person has just confirmed or rejected a document (it starts 12 percent large, turned 5 degrees and at 60 percent ink, and settles in 180ms), then never moves again. Colour changes on hover and focus take 150ms on one ease-out curve. Nothing animates as a page opens except the two signals that something is on its way: the loading shape pulses, and a button that is busy turns a small spinner. This is where the build departs from the plan of \"nothing on page load\". Under reduced motion every animation and transition is cut to nothing.",
+    "keyCharacteristics": [
+      "A carbon bar over paper, with white pages on it; flat, ruled, never shadowed at rest.",
+      "Document numbers in serial red in the mono face, and nothing else that red.",
+      "Copy tints that send a row to a desk: white for sales, pink for accounts, yellow for stores.",
+      "State as a stamp: violet confirmed, green settled, red rejected or low, dashed for not yet, struck through for withdrawn.",
+      "One face family: Atkinson Hyperlegible Next, with its Mono for figures.",
+      "Names are never cut short; a row grows instead."
+    ],
+    "rules": [
+      {
+        "name": "The Serial Rule",
+        "body": "Serial red is for document numbers and nothing else. It is always in the mono face at weight 600. A refusal is a different red, the ink.",
+        "section": "colors"
+      },
+      {
+        "name": "The Desk Rule",
+        "body": "A tint says whose desk a row belongs to. Only a list that mixes desks is tinted (the day's book, a statement), or a row that needs the stores' eye (stock running low). A list of one kind of thing stays white.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tint Holds Rule",
+        "body": "A tinted row keeps its tint under the pointer. Any deeper tint takes the red and green inks stamped on it under 4.5:1, and the tint is already saying something. Only white rows change under the pointer.",
+        "section": "colors"
+      },
+      {
+        "name": "The Ink Rule",
+        "body": "Violet, green and red are inks: they are outlines and words on the page, never fills. The page shows through a stamp.",
+        "section": "colors"
+      },
+      {
+        "name": "The Mono Figures Rule",
+        "body": "A value that is data is in the mono face with tabular figures: money, quantities, moments, document numbers. The currency is named once, in the column heading or beside the title, never on each figure.",
+        "section": "typography"
+      },
+      {
+        "name": "The Capitals Rule",
+        "body": "Spaced capitals belong to stamps. Headings, column headings, buttons and labels are sentence case at normal spacing.",
+        "section": "typography"
+      },
+      {
+        "name": "The Fixed Scale Rule",
+        "body": "Seven sizes, 0.75rem to 2rem, set in rem and never fluid. Nothing is under 12px.",
+        "section": "typography"
+      },
+      {
+        "name": "The Whole Name Rule",
+        "body": "A table never cuts a name short. The column that fills the space wraps onto a second line, because names here end in what tells them apart. Rows are 48px at the least and grow when a name wraps.",
+        "section": "layout"
+      },
+      {
+        "name": "The Float Rule",
+        "body": "Only things that float above the page cast a shadow, there is one shadow, and it falls downwards.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Ruled Off Rule",
+        "body": "The double rule (3px, ink) means one thing: ruled off. It runs across the head of a page (the day's total, the sign-in page) and under the figure that is the result of a sum. A refusal is red ink over a single red rule.",
+        "section": "shapes"
+      },
+      {
+        "name": "The One Turn Rule",
+        "body": "The large stamp is set 2 degrees off straight. Nothing else on any screen is set at an angle.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "Do write every document number with the serial style: mono, weight 600, serial red (#c8102e).",
+      "Do show the state of an order or a payment, and stock running low, as a stamp, and choose its ink by what was decided: violet, green, red, dashed, struck through.",
+      "Do tint a row only by whose desk it belongs to, and only in a list that mixes desks or on a row the stores must act on.",
+      "Do let the filling column of a table wrap onto a second line, and let the row grow past 48px to hold it.",
+      "Do keep the double rule for what is ruled off: the head of a page, and the result of a sum.",
+      "Do set money, quantities, dates and times in the mono face, right-aligned in tables, with the currency named once.",
+      "Do keep one primary button to a view, and name each button by its action in sentence case.",
+      "Do keep controls at 40px, rows at 48px or more, and text at 12px or more.",
+      "Do say every state in words as well as colour: a stamp carries its word, a refusal its sentence.",
+      "Do play the stamp's landing once, only when the person has just made the decision it records."
+    ],
+    "donts": [
+      "Don't use serial red for anything but a document number. Errors and refusals are red ink (#c0281f).",
+      "Don't deepen a tint under the pointer, or use a deeper pink or yellow as a ground: the red and green inks fall under 4.5:1 on it.",
+      "Don't stamp a record that is switched off, or anything that is not the state of a document or stock running low. Say it in words.",
+      "Don't fill a stamp with colour, and don't make any other pill, badge or chip for a state.",
+      "Don't cut a name short with an ellipsis in a table.",
+      "Don't set anything but the large stamp at an angle.",
+      "Don't put a shadow on anything that does not float above the page, and don't nest one panel inside another.",
+      "Don't use a colour that is not a token; Tailwind's default palette is switched off on purpose.",
+      "Don't set spaced capitals anywhere but on a stamp.",
+      "Don't animate anything as a page opens beyond the loading shape, and don't put a form in a dialog."
+    ]
+  }
+}

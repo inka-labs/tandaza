@@ -26,7 +26,7 @@ import {
   Page,
   Panel,
   Problem,
-  Serial,
+  SerialLink,
   Skeleton,
   Stamp,
   When,
@@ -97,14 +97,7 @@ export function CustomerPage() {
       id: "number",
       header: "No.",
       essential: true,
-      cell: (order) => (
-        <Link
-          to={`/orders/${order.id}`}
-          className="rounded-sm underline decoration-serial/35 underline-offset-4 hover:decoration-serial"
-        >
-          <Serial>{order.number}</Serial>
-        </Link>
-      ),
+      cell: (order) => <SerialLink to={`/orders/${order.id}`}>{order.number}</SerialLink>,
     },
     {
       id: "ordered",

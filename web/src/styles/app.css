@@ -17,7 +17,7 @@
   --color-carbon: #1f2552;
   --color-carbon-deep: #151a3d;
   --color-carbon-soft: #c9cce8; /* secondary text on carbon: tinted from it, never grey */
-  --color-carbon-line: #434a82; /* edges on carbon */
+  --color-carbon-line: #8088be; /* edges on carbon: 4.3:1 against the bar, so a field's edge can be seen */
   --color-carbon-field: #2a3266; /* the ground of a field on carbon */
   --color-carbon-wash: #eceef8; /* a faint carbon tint: selected rows, soft button hover */
 
@@ -27,7 +27,7 @@
   --color-hover: #f4f4f0;
 
   --color-ink: #1b1d2a;
-  --color-ink-2: #565a6e; /* secondary text: 6.9:1 on white */
+  --color-ink-2: #565a6e; /* secondary text: 6.8:1 on white */
   --color-rule: #dddcd6; /* hairlines between rows and around pages */
   --color-edge: #8b8d9b; /* the edge of a control: 3.3:1 on white */
 
@@ -36,9 +36,7 @@
 
   /* Copy tints: whose desk a row belongs to. */
   --color-copy-pink: #f9dce1; /* accounts */
-  --color-copy-pink-deep: #f3c9d0; /* an edge on pink, never a ground: inks fall under 4.5:1 on it */
   --color-copy-yellow: #fbf0b8; /* stores */
-  --color-copy-yellow-deep: #f5e596;
 
   /* Stamp inks. */
   --color-ink-violet: #5b3fa6;
@@ -67,7 +65,7 @@
   --text-3xl--line-height: 2.3rem;
 
   --radius-*: initial;
-  --radius-sm: 4px; /* stamps */
+  --radius-sm: 4px; /* small stamps, focus rings */
   --radius-md: 6px; /* controls */
   --radius-lg: 8px; /* pages and panels */
   --radius-full: 999px;

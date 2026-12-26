@@ -91,7 +91,7 @@ export function DataTable<Row>({
   const firstLoad = loading && rows === undefined;
   // On a narrow screen the first essential column takes the width the others leave; on a wide one
   // the column marked `fill` does. A cell that may be no wider than nothing but wants the whole row
-  // ends up with exactly what is left, and what is in it is cut short to fit.
+  // ends up with exactly what is left, and what is in it wraps within that.
   const narrowFill = columns.find((column) => column.essential)?.id;
   const stretch = (column: Column<Row>) =>
     cn(column.id === narrowFill && "max-md:w-full max-md:max-w-0", column.fill && "md:w-full md:max-w-0");
