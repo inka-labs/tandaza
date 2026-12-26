@@ -22,6 +22,27 @@ export default defineConfig({
     strictPort: true,
     proxy: { "/api": { target: api, changeOrigin: true } },
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        // The libraries change far less often than the app does, so they are built into files of
+        // their own: a release that touches only our code leaves them in the browser's cache.
+        codeSplitting: {
+          groups: [
+            // React and the router: the largest part, and the slowest to change.
+            {
+              name: "react",
+              test: /node_modules[\\/](react|react-dom|react-router|scheduler)[\\/]/,
+              priority: 2,
+            },
+            // The other libraries the first screen needs. One that only a page opened later uses
+            // (the form library) stays with that page, so nobody downloads it before they need it.
+            { name: "vendor", test: /node_modules/, tags: ["$initial"], priority: 1 },
+          ],
+        },
+      },
+    },
+  },
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
