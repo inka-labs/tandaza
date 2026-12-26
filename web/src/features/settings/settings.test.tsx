@@ -26,6 +26,7 @@ const wambui: UserRead = {
   role: { id: REP_ROLE, name: "Sales Rep" },
   is_active: true,
   editable: true,
+  locked: null,
 };
 const boss: UserRead = {
   ...wambui,
@@ -35,6 +36,7 @@ const boss: UserRead = {
   role_id: ADMIN_ROLE,
   role: { id: ADMIN_ROLE, name: "Administrator" },
   editable: false,
+  locked: "You cannot change a user whose role allows more than your own.",
 };
 const me: UserRead = {
   ...wambui,

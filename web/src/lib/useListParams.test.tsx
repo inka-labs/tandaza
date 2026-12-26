@@ -1,6 +1,7 @@
 import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import { isDay, isId, oneOf } from "@/lib/forms";
 import { useListParams } from "@/lib/useListParams";
 import { renderPage } from "@/test/app";
 
@@ -85,5 +86,67 @@ describe("a page number beyond what the API allows", () => {
   it("is brought down to the last one the API's offset limit permits", () => {
     renderPage(<List />, { path: "/orders?page=999999999" });
     expect(state().offset).toBeLessThanOrEqual(10_000_000);
+  });
+});
+
+const CUSTOMER = "0199a6e1-7d2b-7c11-8f37-0a1b2c3d4e5f";
+
+/** A list that says what each of its filters must look like. */
+function Checked() {
+  const [filters, setFilter, paging] = useListParams(
+    { q: "", status: "confirmed", customer: "", from: "" },
+    { pageSize: 10, shapes: { status: oneOf(["", "draft", "confirmed"]), customer: isId, from: isDay } },
+  );
+  return (
+    <div>
+      <p data-testid="state">{JSON.stringify({ ...filters, limit: paging.limit, offset: paging.offset })}</p>
+      <button type="button" onClick={() => setFilter("status", "draft")}>
+        drafts
+      </button>
+    </div>
+  );
+}
+
+describe("what a list reads from the address is checked for shape", () => {
+  it("takes every value that fits", () => {
+    renderPage(<Checked />, {
+      path: `/orders?q=duka&status=draft&customer=${CUSTOMER}&from=2026-12-01&page=3`,
+    });
+    expect(state()).toEqual({
+      q: "duka",
+      status: "draft",
+      customer: CUSTOMER,
+      from: "2026-12-01",
+      limit: 10,
+      offset: 20,
+    });
+  });
+
+  it("treats a value that does not fit as not set, so the filter has its default", () => {
+    renderPage(<Checked />, { path: "/orders?status=zzz&customer=abc&from=2026-12-1" });
+    expect(state()).toMatchObject({ status: "confirmed", customer: "", from: "" });
+  });
+
+  it("takes an empty value where empty is one of the filter's own", () => {
+    renderPage(<Checked />, { path: "/orders?status=" });
+    expect(state()).toMatchObject({ status: "" });
+  });
+
+  it("holds the search text to the length the API takes, without being told to", () => {
+    renderPage(<List />, { path: `/orders?q=${"x".repeat(100)}` });
+    expect(state().q).toHaveLength(100);
+  });
+
+  it("treats a search longer than that as no search", () => {
+    renderPage(<List />, { path: `/orders?q=${"x".repeat(101)}` });
+    expect(state()).toMatchObject({ q: "" });
+  });
+
+  it("clears what did not fit out of the address at the next change, and keeps what did", async () => {
+    const { router } = renderPage(<Checked />, {
+      path: `/orders?q=${"x".repeat(101)}&customer=abc&from=2026-12-01&other=kept`,
+    });
+    await userEvent.click(screen.getByRole("button", { name: "drafts" }));
+    expect(router.state.location.search).toBe("?from=2026-12-01&other=kept&status=draft");
   });
 });

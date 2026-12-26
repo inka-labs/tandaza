@@ -10,6 +10,18 @@ export const PAGE_SIZE = 25;
 /** The API refuses an offset beyond this, so a page number typed into the URL is held under it. */
 const MAX_OFFSET = 10_000_000;
 
+/** The longest text the API takes in a search (`q`), on every list and on the search page. */
+export const SEARCH_LENGTH = 100;
+
+/**
+ * The search text an address asks for: what is written there when the API can take it, none when it
+ * is longer than any search box lets a person type. `useListParams` reads a list's `q` with this.
+ * Call it directly only where the text is read another way (the search page).
+ */
+export function searchFromParam(text: string | null): string {
+  return text !== null && text.length <= SEARCH_LENGTH ? text : "";
+}
+
 /**
  * The page a `page=` in the address asks for, counting from 1: what was written when it is a whole
  * number the API can serve, page 1 otherwise. `useListParams` reads the list's own `page` with this.
@@ -38,6 +50,16 @@ export interface SetFilter<Filters> {
   (changes: Partial<Filters>): void;
 }
 
+export interface ListOptions<Filters> {
+  /** Rows per page. `PAGE_SIZE` unless said. */
+  pageSize?: number;
+  /**
+   * What each filter must look like to be taken from the address:
+   * `{ customer: isId, from: isDay, status: oneOf(["draft", "confirmed"]) }`.
+   */
+  shapes?: Partial<Record<keyof Filters & string, (text: string) => boolean>>;
+}
+
 /**
  * `const [filters, setFilter, paging] = useListParams({ q: "", status: "" })`
  *
@@ -46,21 +68,40 @@ export interface SetFilter<Filters> {
  * history step (typing in a search box should not fill the history); changing the page adds one.
  * Values are text, as they are in a URL: send `filters.status || undefined` to the API so an unset
  * filter is not sent at all.
+ *
+ * An address can be mistyped, cut off or out of date, so what is read from it is checked for shape
+ * here, once. Say what each filter must look like in `shapes`; a filter named `q` is the search text
+ * and is held to the length the API takes without being asked. A value that does not fit is treated
+ * as not set, everywhere: the filter has its default, so it is not sent, not shown in its field and
+ * not counted as chosen, and the list shows unfiltered instead of an error about a value nobody
+ * typed. It leaves the address at the next change of a filter.
  */
 export function useListParams<Filters extends Record<string, string>>(
   defaults: Filters,
-  pageSize: number = PAGE_SIZE,
+  options: ListOptions<Filters> = {},
 ): [Filters, SetFilter<Filters>, Paging] {
+  const { pageSize = PAGE_SIZE } = options;
   const [searchParams, setSearchParams] = useSearchParams();
-  // The defaults describe the list and do not change while it is open, so the first ones given are
-  // kept: callers can pass an object literal without making every value below look new each render.
+  // The defaults and shapes describe the list and do not change while it is open, so the first ones
+  // given are kept: callers can pass object literals without making every value below look new each
+  // render.
   const [fixed] = useState<Record<string, string>>(defaults);
+  const [shapes] = useState<Record<string, ((text: string) => boolean) | undefined>>(options.shapes ?? {});
+
+  const fits = useCallback(
+    (name: string, text: string) =>
+      (name !== "q" || text.length <= SEARCH_LENGTH) && (shapes[name]?.(text) ?? true),
+    [shapes],
+  );
 
   const filters = useMemo(() => {
     const values: Record<string, string> = {};
-    for (const [name, fallback] of Object.entries(fixed)) values[name] = searchParams.get(name) ?? fallback;
+    for (const [name, fallback] of Object.entries(fixed)) {
+      const written = searchParams.get(name);
+      values[name] = written !== null && fits(name, written) ? written : fallback;
+    }
     return values as Filters;
-  }, [searchParams, fixed]);
+  }, [searchParams, fixed, fits]);
 
   const setFilter = useCallback(
     (nameOrChanges: string | Partial<Filters>, value?: string) => {
@@ -69,6 +110,11 @@ export function useListParams<Filters extends Record<string, string>>(
       setSearchParams(
         (current) => {
           const next = new URLSearchParams(current);
+          // Whatever in the address was not taken goes, now that the address is being written anyway.
+          for (const name of Object.keys(fixed)) {
+            const written = next.get(name);
+            if (written !== null && !fits(name, written)) next.delete(name);
+          }
           for (const [name, text] of Object.entries(changes)) {
             if (text === undefined) continue;
             if (text === fixed[name]) next.delete(name);
@@ -80,7 +126,7 @@ export function useListParams<Filters extends Record<string, string>>(
         { replace: true },
       );
     },
-    [setSearchParams, fixed],
+    [setSearchParams, fixed, fits],
   ) as SetFilter<Filters>;
 
   const page = pageFromParam(searchParams.get("page"), pageSize);

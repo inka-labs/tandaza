@@ -16,7 +16,7 @@ export {
   unitFor,
   words,
 } from "@/lib/format";
-export { isDay, isId, only, orNull } from "@/lib/forms";
+export { isDay, isId, oneOf, only, orNull } from "@/lib/forms";
 export { groupPermissions } from "@/lib/permissions";
 export {
   type Company,
@@ -27,4 +27,13 @@ export {
   useSession,
   useSessionContext,
 } from "@/lib/session";
-export { PAGE_SIZE, type Paging, pageFromParam, type SetFilter, useListParams } from "@/lib/useListParams";
+export {
+  type ListOptions,
+  PAGE_SIZE,
+  type Paging,
+  pageFromParam,
+  SEARCH_LENGTH,
+  type SetFilter,
+  searchFromParam,
+  useListParams,
+} from "@/lib/useListParams";

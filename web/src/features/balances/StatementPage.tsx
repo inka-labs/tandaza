@@ -36,7 +36,7 @@ export function StatementPage() {
   const { id = "" } = useParams();
   const can = useCan();
   const { currencyLabel } = useCompany();
-  const [, , paging] = useListParams({}, PAGE_SIZE);
+  const [, , paging] = useListParams({}, { pageSize: PAGE_SIZE });
   const allowed = can("balances.view");
 
   const statement = useCustomerStatement(

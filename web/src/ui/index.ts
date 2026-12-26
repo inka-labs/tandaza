@@ -17,7 +17,6 @@ export {
   type Column,
   DataTable,
   Pager,
-  SEARCH_LENGTH,
   SearchBox,
   type Tint,
   type Total,

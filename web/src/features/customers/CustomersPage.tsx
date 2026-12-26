@@ -6,7 +6,7 @@ import { keepPreviousData } from "@tanstack/react-query";
 import { useListCustomerCategories, useListCustomers } from "@/api/generated/endpoints/customers/customers";
 import { useListRoutes } from "@/api/generated/endpoints/geography/geography";
 import type { Channel, CustomerRead } from "@/api/generated/model";
-import { isId, useCan, useCompany, useListParams } from "@/lib";
+import { isId, oneOf, useCan, useCompany, useListParams } from "@/lib";
 import {
   Button,
   type Column,
@@ -34,22 +34,28 @@ const FILTERS = { q: "", route: "", category: "", channel: "", state: "active" }
 /** What the "State" filter sends as `is_active`: only active, only switched off, or both. */
 const IS_ACTIVE: Record<string, boolean | undefined> = { active: true, off: false, all: undefined };
 
+// What each filter must look like to be taken from the address. A link that was mistyped or cut off
+// then filters by nothing, and the filter shows as not set, instead of the API refusing a value
+// nobody typed.
+const SHAPES = {
+  route: isId,
+  category: isId,
+  channel: oneOf(CHANNELS.map((one) => one.value)),
+  state: oneOf(Object.keys(IS_ACTIVE)),
+};
+
 export function CustomersPage() {
   const can = useCan();
   const { currencyLabel } = useCompany();
-  const [filters, setFilter, paging] = useListParams(FILTERS);
+  const [filters, setFilter, paging] = useListParams(FILTERS, { shapes: SHAPES });
   const allowed = can("customers.view");
 
   const customers = useListCustomers(
     {
       q: filters.q || undefined,
-      // What the address holds is not trusted to be an id: a cut-off link filters by nothing.
-      route_id: isId(filters.route) ? filters.route : undefined,
-      category_id: isId(filters.category) ? filters.category : undefined,
-      // A value the address should not hold is not sent; the list then shows every channel.
-      channel: CHANNELS.some((one) => one.value === filters.channel)
-        ? (filters.channel as Channel)
-        : undefined,
+      route_id: filters.route || undefined,
+      category_id: filters.category || undefined,
+      channel: (filters.channel || undefined) as Channel | undefined,
       is_active: IS_ACTIVE[filters.state],
       limit: paging.limit,
       offset: paging.offset,

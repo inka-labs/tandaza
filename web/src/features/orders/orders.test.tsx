@@ -445,11 +445,11 @@ describe("a new sale: who is sent and what is checked", () => {
     const api = saleApi({
       "GET /api/v1/inventory/warehouses": () =>
         fail
-          ? refusal(403, "forbidden", "Your role does not allow this (inventory.view).")
+          ? refusal(500, "server_error", "The server had a problem.")
           : page([{ ...refs.warehouse, is_active: true, assigned_user_id: ME, assigned_user: refs.rep }]),
     });
     open("/orders/new", SELL);
-    expect(await screen.findByText("Your role does not allow this (inventory.view).")).toBeInTheDocument();
+    expect(await screen.findByText("The server had a problem.")).toBeInTheDocument();
     fail = false;
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByLabelText("Sold from")).toHaveValue(VAN);

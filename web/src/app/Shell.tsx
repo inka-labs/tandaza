@@ -8,8 +8,8 @@ import { type FormEvent, Suspense, useEffect, useId, useState } from "react";
 import { Link, Outlet, ScrollRestoration, useLocation, useNavigate, useSearchParams } from "react-router";
 import type { NavSection } from "@/api/generated/model";
 import { locate, type Place } from "@/app/navigation";
-import { useCan, useSession, useSessionContext } from "@/lib";
-import { cn, LinkButton, Menu, notify, SEARCH_LENGTH, Skeleton } from "@/ui";
+import { SEARCH_LENGTH, useCan, useSession, useSessionContext } from "@/lib";
+import { cn, LinkButton, Menu, notify, Skeleton } from "@/ui";
 
 /** The same width and gutters as <Page>, so the bar lines up with what is under it. */
 const WIDTH = "mx-auto w-full max-w-[1440px] px-4 sm:px-6";

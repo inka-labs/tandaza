@@ -105,7 +105,7 @@ export function PriceListPage() {
 
 function Loaded({ list, manage }: { list: PriceListRead; manage: boolean }) {
   const currency = currencyLabel(list.currency);
-  const [filters, setFilter, paging] = useListParams(FILTERS, PAGE);
+  const [filters, setFilter, paging] = useListParams(FILTERS, { pageSize: PAGE });
   // Prices typed and not yet saved, by pack. They are kept while the person searches and pages.
   const [edits, setEdits] = useState<ReadonlyMap<string, Edit>>(new Map());
   const [removing, setRemoving] = useState<PriceRead | null>(null);

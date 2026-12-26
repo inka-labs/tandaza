@@ -176,19 +176,25 @@ export function problemText(error: unknown): string {
 
 interface ProblemProps {
   error: unknown;
+  /** Asks again. Always give it: the block leaves the button out when asking again cannot help. */
   onRetry?: (() => void) | undefined;
   className?: string;
 }
 
-/** Something could not be loaded: what the API said, and a way to try again. */
+/**
+ * Something could not be loaded: what the API said, and a way to try again. The way to try again is
+ * left out when the API refused the request (a 4xx): the same request would be refused the same way,
+ * and a button that cannot work is not shown.
+ */
 export function Problem({ error, onRetry, className }: ProblemProps) {
+  const refused = error instanceof ApiError && error.refused;
   return (
     <div
       role="alert"
       className={cn("mx-auto flex max-w-md flex-col items-center gap-3 px-4 py-10 text-center", className)}
     >
       <p className="font-semibold text-ink-red">{problemText(error)}</p>
-      {onRetry ? (
+      {onRetry && !refused ? (
         <Button size="sm" onClick={onRetry} icon={<RotateCw aria-hidden="true" className="size-4" />}>
           Try again
         </Button>
@@ -214,8 +220,11 @@ export function Notice({ children, className }: { children: Content; className?:
 export interface Sum {
   /** What the figure is, with its currency: "Total (KSh)". */
   label: string;
-  /** The figure as the API gave it, usually a <Money>. */
-  value: Content;
+  /**
+   * The figure as the API gave it, usually a <Money>. Leave it out while there is none yet (a sale
+   * that has not been priced): the line shows a dash, and a total is not ruled off until it is one.
+   */
+  value?: Content | undefined;
   /** The figure the others lead to. Set heavier and ruled off, as a total is in a book. */
   total?: boolean;
 }
@@ -227,18 +236,32 @@ export interface Sum {
 export function Sums({ items, className }: { items: Sum[]; className?: string }) {
   return (
     <dl className={cn("flex max-w-sm flex-col gap-1", className)}>
-      {items.map((item) => (
-        <div key={item.label} className="flex items-baseline justify-between gap-6">
-          <dt className="text-ink-2">{item.label}</dt>
-          <dd
-            className={
-              item.total ? "border-b-[3px] border-double border-ink pb-0.5 text-lg font-bold" : "font-medium"
-            }
-          >
-            {item.value}
-          </dd>
-        </div>
-      ))}
+      {items.map((item) => {
+        const waiting = item.value === undefined || item.value === null;
+        return (
+          <div key={item.label} className="flex items-baseline justify-between gap-6">
+            <dt className="text-ink-2">{item.label}</dt>
+            <dd
+              className={cn(
+                item.total ? "text-lg font-bold" : "font-medium",
+                item.total && !waiting && "border-b-[3px] border-double border-ink pb-0.5",
+                waiting && "text-ink-2",
+              )}
+            >
+              {waiting ? (
+                <>
+                  <span aria-hidden="true" className="num">
+                    {"\u2014"}
+                  </span>
+                  <span className="sr-only">Not yet known</span>
+                </>
+              ) : (
+                item.value
+              )}
+            </dd>
+          </div>
+        );
+      })}
     </dl>
   );
 }

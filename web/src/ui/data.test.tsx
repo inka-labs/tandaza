@@ -66,13 +66,25 @@ describe("a list is a table that says what state it is in", () => {
     render(
       table({
         rows: undefined,
-        error: new ApiError(403, "forbidden", "Your role does not allow this.", [], null),
+        error: new ApiError(500, "server_error", "Something went wrong on the server.", [], null),
         onRetry,
       }),
     );
-    expect(screen.getByRole("alert")).toHaveTextContent("Your role does not allow this.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Something went wrong on the server.");
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a refusal without a way to try again, which would only be refused again", () => {
+    render(
+      table({
+        rows: undefined,
+        error: new ApiError(403, "forbidden", "Your role does not allow this.", [], null),
+        onRetry: () => {},
+      }),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Your role does not allow this.");
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
   it("keeps the rows it has when a refresh fails", () => {

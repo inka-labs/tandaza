@@ -28,7 +28,7 @@ const FILTERS = { q: "", warehouse: "", zero: "", low: "", product: "" };
 
 export function BalancesPage() {
   const can = useCan();
-  const [filters, setFilter, paging] = useListParams(FILTERS, 50);
+  const [filters, setFilter, paging] = useListParams(FILTERS, { pageSize: 50 });
   const allowed = can("inventory.view");
   const warehouse = isId(filters.warehouse) ? filters.warehouse : undefined;
   const product = isId(filters.product) ? filters.product : undefined;

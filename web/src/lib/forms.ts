@@ -28,11 +28,16 @@ export function isId(text: string | undefined | null): text is string {
   return typeof text === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(text);
 }
 
+// The API's own first and last day for a filter (core/crud.py).
+const FIRST_DAY = Date.UTC(2000, 0, 1);
+const LAST_DAY = Date.UTC(2200, 0, 1);
+
 /**
- * Whether text is a day the API takes: a real date written YYYY-MM-DD, in the years 2000 to 2200.
- * For a day read from the address (a list's From and To): one that is not a day is left out of the
- * request, as an id that is not an id is, so a mistyped or cut-off link shows the list unfiltered
- * instead of an error about a value the person never typed.
+ * Whether text is a day the API takes: a real date written YYYY-MM-DD, from 1 January 2000 to
+ * 1 January 2200 (the API's own first and last day). For a day read from the address (a list's From
+ * and To): one that is not a day is left out of the request, as an id that is not an id is, so a
+ * mistyped or cut-off link shows the list unfiltered instead of an error about a value the person
+ * never typed.
  */
 export function isDay(text: string | undefined | null): text is string {
   if (typeof text !== "string") return false;
@@ -43,8 +48,16 @@ export function isDay(text: string | undefined | null): text is string {
     number,
     number,
   ];
-  if (year < 2000 || year > 2200) return false;
   // A date that does not exist (the 31st of June) rolls over into the next month when it is built.
-  const built = new Date(Date.UTC(year, month - 1, day));
-  return built.getUTCMonth() === month - 1 && built.getUTCDate() === day;
+  const built = Date.UTC(year, month - 1, day);
+  const real = new Date(built).getUTCMonth() === month - 1 && new Date(built).getUTCDate() === day;
+  return real && built >= FIRST_DAY && built <= LAST_DAY;
+}
+
+/**
+ * A check for a value that is one of a few words: `oneOf(["draft", "confirmed", "cancelled"])`. For
+ * a filter read from the address that has a fixed set of values (a status, a kind, a "1" for on).
+ */
+export function oneOf(words: readonly string[]): (text: string) => boolean {
+  return (text) => words.includes(text);
 }

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { currencyLabel, isDay, isId, pageFromParam } from "@/lib";
+import { currencyLabel, isDay, isId, oneOf, pageFromParam, SEARCH_LENGTH, searchFromParam } from "@/lib";
 
 describe("what is read from the address is checked before it is sent", () => {
   it("takes a day only when it is a real date the API serves", () => {
-    for (const day of ["2026-12-25", "2000-01-01", "2200-12-31", "2028-02-29"]) expect(isDay(day)).toBe(true);
+    // The first and the last are the API's own first and last day.
+    for (const day of ["2000-01-01", "2026-12-25", "2028-02-29", "2200-01-01"]) expect(isDay(day)).toBe(true);
     for (const text of [
       "abc",
       "",
@@ -12,8 +13,10 @@ describe("what is read from the address is checked before it is sent", () => {
       "2027-02-29", // not a leap year
       "2026-00-10",
       "2026-1-5", // not written in full
-      "1999-12-31", // before the API's first day
-      "2201-01-01", // after its last
+      "1999-12-31", // the day before the API's first
+      "2200-01-02", // the day after its last
+      "2200-12-31",
+      "2201-01-01",
       "2026-12-25T10:00", // a moment, not a day
       " 2026-12-25",
     ]) {
@@ -28,6 +31,19 @@ describe("what is read from the address is checked before it is sent", () => {
     expect(isId("0199a6e1-7d2b-7c11-8f37")).toBe(false);
     expect(isId("abc")).toBe(false);
     expect(isId(null)).toBe(false);
+  });
+
+  it("takes a word only when it is one of those a filter has", () => {
+    const status = oneOf(["draft", "confirmed"]);
+    expect(status("draft")).toBe(true);
+    for (const text of ["", "Draft", "drafts", "cancelled"]) expect(status(text), text).toBe(false);
+  });
+
+  it("takes a search text only when it is no longer than the API takes", () => {
+    expect(searchFromParam("faraja")).toBe("faraja");
+    expect(searchFromParam("x".repeat(SEARCH_LENGTH))).toHaveLength(100);
+    expect(searchFromParam("x".repeat(SEARCH_LENGTH + 1))).toBe("");
+    expect(searchFromParam(null)).toBe("");
   });
 
   it("reads a page number, and falls back to the first page for anything else", () => {

@@ -30,7 +30,7 @@ export function MovementPage() {
   const today = todayIn(timezone);
   // The period starts with the month and ends today, until the person chooses another.
   const defaults = { q: "", warehouse: "", product: "", from: `${today.slice(0, 8)}01`, to: today };
-  const [filters, setFilter, paging] = useListParams(defaults, 50);
+  const [filters, setFilter, paging] = useListParams(defaults, { pageSize: 50 });
   const [searchParams, setSearchParams] = useSearchParams();
   const allowed = can("inventory.view");
 

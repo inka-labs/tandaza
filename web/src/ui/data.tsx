@@ -2,6 +2,7 @@
 
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { SEARCH_LENGTH } from "@/lib/useListParams";
 import { Button } from "@/ui/Button";
 import { type Content, cn } from "@/ui/cn";
 import { Problem, Skeleton } from "@/ui/layout";
@@ -262,9 +263,6 @@ export function Pager({ page, pageSize, total, onPage, noun }: PagerProps) {
     </nav>
   );
 }
-
-/** The longest text the API takes in a search (`q`), on every list and on the search page. */
-export const SEARCH_LENGTH = 100;
 
 interface SearchBoxProps {
   /** The search text currently applied (usually from the URL). */

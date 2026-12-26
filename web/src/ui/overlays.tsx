@@ -6,6 +6,7 @@ import { Check, ChevronDown, X } from "lucide-react";
 import { DropdownMenu, Popover, Dialog as RadixDialog } from "radix-ui";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Toaster, toast } from "sonner";
+import { Button } from "@/ui/Button";
 import { type Content, cn } from "@/ui/cn";
 import { problemText } from "@/ui/layout";
 
@@ -17,19 +18,51 @@ interface DialogProps {
   description?: Content;
   /** The buttons: the action first, then the way out. */
   footer?: Content;
+  /**
+   * Whether the decision can still be made: the same test that shows the button that opens the
+   * dialog, read from the record as it is now. A refusal reads the record again, so when someone
+   * else got there first this turns false under the open dialog: the buttons give way to Close, and
+   * what the API said stays to be read. An action that would only be refused again is never offered.
+   * True unless said.
+   */
+  possible?: boolean;
   children?: Content;
 }
 
 /**
  * For a decision that needs a reason or a second look: rejecting a payment. Not for forms, which
- * are pages. It takes the focus, and Escape or the close button gives it back.
+ * are pages. It takes the focus, and Escape or the close button gives it back. What the API refuses
+ * is said inside it, with `<Refusal error={...}>` or the top of a `<Form>`, and it stays open.
  */
-export function Dialog({ open, onOpenChange, title, description, footer, children }: DialogProps) {
+export function Dialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  footer,
+  possible = true,
+  children,
+}: DialogProps) {
+  // What had the focus when the dialog opened, which is where it goes back to.
+  const opener = useRef<Element | null>(null);
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
         <RadixDialog.Overlay className="fixed inset-0 z-40 bg-carbon-deep/45" />
         <RadixDialog.Content
+          onOpenAutoFocus={() => {
+            opener.current = document.activeElement;
+          }}
+          // Done by hand. Radix gives the focus back to its own trigger, and a dialog here is opened
+          // by a button of the page's. That button is often gone once the decision is made (a
+          // confirmed order has no Confirm button): the focus then goes to the page's heading, so the
+          // keyboard and a screen reader are never left nowhere.
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const back = opener.current;
+            if (back instanceof HTMLElement && back.isConnected && !back.matches(":disabled")) back.focus();
+            else document.querySelector<HTMLElement>("h1[tabindex='-1']")?.focus({ preventScroll: true });
+          }}
           className={cn(
             "fixed top-1/2 left-1/2 z-50 w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2",
             "max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-lg border border-rule bg-page p-5 shadow-float",
@@ -42,15 +75,28 @@ export function Dialog({ open, onOpenChange, title, description, footer, childre
                 <RadixDialog.Description className="mt-1 text-ink-2">{description}</RadixDialog.Description>
               ) : null}
             </div>
-            <RadixDialog.Close
-              aria-label="Close"
-              className="-mt-1 -mr-1 inline-flex size-9 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-hover hover:text-ink"
-            >
-              <X aria-hidden="true" className="size-5" />
-            </RadixDialog.Close>
+            {/* With nothing left to decide, the one way out is the Close button below. */}
+            {possible ? (
+              <RadixDialog.Close
+                aria-label="Close"
+                className="-mt-1 -mr-1 inline-flex size-9 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-hover hover:text-ink"
+              >
+                <X aria-hidden="true" className="size-5" />
+              </RadixDialog.Close>
+            ) : null}
           </div>
           {children}
-          {footer ? <div className="mt-5 flex flex-wrap items-center gap-3">{footer}</div> : null}
+          {possible ? (
+            footer ? (
+              <div className="mt-5 flex flex-wrap items-center gap-3">{footer}</div>
+            ) : null
+          ) : (
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <RadixDialog.Close asChild>
+                <Button>Close</Button>
+              </RadixDialog.Close>
+            </div>
+          )}
         </RadixDialog.Content>
       </RadixDialog.Portal>
     </RadixDialog.Root>
@@ -83,7 +129,9 @@ export function Menu({ trigger, heading, items, align = "end" }: MenuProps) {
         <DropdownMenu.Content
           align={align}
           sideOffset={6}
-          // Never wider than the screen: a long name in the heading wraps instead of running off a phone.
+          // Never wider than the screen, and never against its edge: a long name in the heading wraps
+          // instead of running off a phone, with the same small margin on both sides.
+          collisionPadding={8}
           className="z-50 max-w-[min(26rem,calc(100vw-1rem))] min-w-52 rounded-lg border border-rule bg-page p-1 text-ink shadow-float"
         >
           {heading ? (

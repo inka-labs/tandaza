@@ -3,12 +3,14 @@
 
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { createMemoryRouter, useLocation } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/api/http";
 import {
   Button,
+  Dialog,
   Field,
   Form,
   LinkButton,
@@ -17,6 +19,7 @@ import {
   Page,
   Picker,
   type PickerOption,
+  Problem,
   Refusal,
   SearchBox,
   SerialLink,
@@ -137,6 +140,33 @@ describe("a refusal that is not about a field", () => {
     expect(within(screen.getByRole("region", { name: "Permissions" })).getByRole("alert")).toBe(alerts[0]);
   });
 
+  it("puts a class on what holds a field's message, which is there before the message is", () => {
+    const error = refused([{ field: "permissions", message: "Choose at least one." }]);
+    const { container, rerender } = render(
+      <Form error={null} onSubmit={() => {}}>
+        <Refusal field="permissions" className="mt-4" />
+      </Form>,
+    );
+    const holder = container.querySelector('[data-field="permissions"]');
+    expect(holder).toHaveClass("mt-4");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    rerender(
+      <Form error={error} onSubmit={() => {}}>
+        <Refusal field="permissions" className="mt-4" />
+      </Form>,
+    );
+    expect(container.querySelector('[data-field="permissions"]')).toHaveClass("mt-4");
+    // On the holder only: on the sentence too it would be spaced twice.
+    expect(screen.getByRole("alert")).not.toHaveClass("mt-4");
+    expect(container.querySelector('[data-field="permissions"]')).toContainElement(screen.getByRole("alert"));
+  });
+
+  it("puts the class on the sentence itself when it is not about a field", () => {
+    render(<Refusal className="mt-4">Add at least one product.</Refusal>);
+    expect(screen.getByRole("alert")).toHaveClass("mt-4");
+  });
+
   it("says a message with nowhere to sit at the top of the form, as before", () => {
     const error = refused([{ field: "permissions", message: "Choose at least one." }]);
     render(
@@ -177,6 +207,174 @@ describe("the figures that close a document", () => {
       "768.00",
       "5,568.00",
     ]);
+  });
+
+  it("shows a dash for a figure there is not yet, and rules off a total only once it is one", () => {
+    const { rerender } = render(
+      <Sums
+        items={[
+          { label: "Subtotal (KSh)", value: undefined },
+          { label: "Total (KSh)", value: undefined, total: true },
+        ]}
+      />,
+    );
+    const waiting = screen.getAllByRole("definition");
+    expect(waiting.map((figure) => figure.textContent)).toEqual([
+      "\u2014Not yet known",
+      "\u2014Not yet known",
+    ]);
+    expect(waiting[1]).not.toHaveClass("border-double");
+    // Still the heavier line, so the panel does not jump when the figure arrives.
+    expect(waiting[1]).toHaveClass("font-bold");
+
+    rerender(
+      <Sums
+        items={[
+          { label: "Subtotal (KSh)", value: <Money value="4800.00" /> },
+          { label: "Total (KSh)", value: <Money value="5568.00" />, total: true },
+        ]}
+      />,
+    );
+    const known = screen.getAllByRole("definition");
+    expect(known[1]).toHaveTextContent("5,568.00");
+    expect(known[1]).toHaveClass("border-double");
+    expect(known[0]).not.toHaveClass("border-double");
+  });
+});
+
+describe("something that could not be loaded", () => {
+  const again = { name: "Try again" };
+
+  it("offers to try again when the server fell over or could not be reached", async () => {
+    const retry = vi.fn();
+    const { rerender } = render(
+      <Problem
+        error={new ApiError(500, "server_error", "Something went wrong on the server.", [], null)}
+        onRetry={retry}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Something went wrong on the server.");
+    await userEvent.click(screen.getByRole("button", again));
+    expect(retry).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <Problem
+        error={new ApiError(0, "unreachable", "The server could not be reached.", [], null)}
+        onRetry={retry}
+      />,
+    );
+    expect(screen.getByRole("button", again)).toBeInTheDocument();
+    rerender(<Problem error={new Error("anything else")} onRetry={retry} />);
+    expect(screen.getByRole("button", again)).toBeInTheDocument();
+  });
+
+  it.each([403, 404, 409, 422])(
+    "offers nothing after a refusal (%i): asking again gets the same answer",
+    (status) => {
+      render(
+        <Problem
+          error={new ApiError(status, "refused", "Your role does not allow this.", [], null)}
+          onRetry={() => {}}
+        />,
+      );
+      expect(screen.getByRole("alert")).toHaveTextContent("Your role does not allow this.");
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    },
+  );
+
+  it("offers nothing when there is no way to ask again", () => {
+    render(<Problem error={new Error("anything")} />);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+});
+
+/** A document with a decision to make, which is made (or found already made) when Confirm is pressed. */
+function Deciding({ afterwards }: { afterwards: "confirmed" | "refused" | "kept" }) {
+  const [status, setStatus] = useState<"draft" | "confirmed">("draft");
+  const [asking, setAsking] = useState(false);
+  const [refusal, setRefusal] = useState<ApiError | null>(null);
+  const draft = status === "draft";
+  return (
+    <Page
+      title="Order SO-000127"
+      actions={draft ? <Button onClick={() => setAsking(true)}>Confirm order</Button> : null}
+    >
+      <p>{draft ? "Draft" : "Confirmed"}</p>
+      <Dialog
+        open={asking}
+        onOpenChange={setAsking}
+        title="Confirm SO-000127?"
+        possible={draft}
+        footer={
+          <>
+            <Button
+              variant="primary"
+              onClick={() => {
+                if (afterwards === "kept") return setAsking(false);
+                // Someone else confirmed it first: the API refuses, and the order is read again.
+                if (afterwards === "refused") {
+                  setRefusal(new ApiError(409, "wrong_status", "This order is already confirmed.", [], null));
+                  return setStatus("confirmed");
+                }
+                setStatus("confirmed");
+                setAsking(false);
+              }}
+            >
+              Confirm
+            </Button>
+            <Button variant="quiet" onClick={() => setAsking(false)}>
+              Keep as draft
+            </Button>
+          </>
+        }
+      >
+        <Refusal error={refusal} />
+      </Dialog>
+    </Page>
+  );
+}
+
+describe("a dialog", () => {
+  const open = async (afterwards: "confirmed" | "refused" | "kept") => {
+    at(<Deciding afterwards={afterwards} />);
+    await userEvent.click(screen.getByRole("button", { name: "Confirm order" }));
+    return within(await screen.findByRole("dialog", { name: "Confirm SO-000127?" }));
+  };
+
+  it("offers its action, a way to keep things as they are, and a way out", async () => {
+    const dialog = await open("kept");
+    expect(dialog.getAllByRole("button").map((button) => button.textContent || button.ariaLabel)).toEqual([
+      "Close",
+      "Confirm",
+      "Keep as draft",
+    ]);
+  });
+
+  it("withdraws an action that can no longer be taken, and keeps what the API said about it", async () => {
+    const dialog = await open("refused");
+    await userEvent.click(dialog.getByRole("button", { name: "Confirm" }));
+
+    // Still open, with the refusal to read; the action that would only be refused again is gone.
+    expect(dialog.getByRole("alert")).toHaveTextContent("This order is already confirmed.");
+    expect(dialog.getAllByRole("button").map((button) => button.textContent)).toEqual(["Close"]);
+
+    await userEvent.click(dialog.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("gives the keyboard back to the button that opened it", async () => {
+    const dialog = await open("kept");
+    await userEvent.click(dialog.getByRole("button", { name: "Keep as draft" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm order" })).toHaveFocus());
+  });
+
+  it("gives the keyboard to the page's heading when that button is gone", async () => {
+    const dialog = await open("confirmed");
+    await userEvent.click(dialog.getByRole("button", { name: "Confirm" }));
+    expect(screen.queryByRole("button", { name: "Confirm order" })).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { level: 1, name: "Order SO-000127" })).toHaveFocus(),
+    );
   });
 });
 

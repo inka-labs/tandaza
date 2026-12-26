@@ -31,7 +31,7 @@ const IS_ACTIVE: Record<string, boolean | undefined> = { active: true, off: fals
 
 export function WarehousesPage() {
   const can = useCan();
-  const [filters, setFilter, paging] = useListParams(FILTERS, 50);
+  const [filters, setFilter, paging] = useListParams(FILTERS, { pageSize: 50 });
   const allowed = can("inventory.view");
   const manage = can("inventory.manage");
 

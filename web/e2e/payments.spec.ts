@@ -151,14 +151,15 @@ test("rejecting needs a reason, and the API's words about it are beside the fiel
   expect(stored.reviewed_by).not.toBeNull();
   await expect(page.getByText("paid ahead (KSh): 0.00", { exact: false })).toBeVisible();
 
-  // On a list of rejected payments the API's sums skip them, so none are shown over the rows; on the
-  // whole list they are.
+  // The API's sums are over the payments that count. This company's only payment is now rejected, so
+  // there is nothing to add up, and the API gives no sums: none are shown, with the filter or without.
   await page.goto("/payments?status=rejected");
   const table = page.getByRole("table", { name: "Payments" });
   await expect(table.getByRole("link", { name: waiting.number })).toBeVisible();
   await expect(page.getByText("Amount, not counting rejected")).toHaveCount(0);
   await page.goto("/payments");
-  await expect(page.getByText("Amount, not counting rejected")).toBeVisible();
+  await expect(table.getByRole("link", { name: waiting.number })).toBeVisible();
+  await expect(page.getByText("Amount, not counting rejected")).toHaveCount(0);
 });
 
 test("what the server refuses on the form is said beside the invoice row, with everything typed kept", async ({

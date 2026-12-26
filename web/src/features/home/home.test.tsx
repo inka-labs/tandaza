@@ -301,10 +301,17 @@ describe("the day's book", () => {
     expect(first.router.state.location.search).toMatch(/^\?day=\d{4}-\d{2}-\d{2}$/);
     first.unmount();
 
+    api({ "GET /api/v1/overview/book": () => refusal(500, "server_error", "The server had a problem.") });
+    const second = renderPage(<Home />, { permissions: SUPERVISOR });
+    expect(await screen.findByText("The server had a problem.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Try again" }).length).toBeGreaterThan(0);
+    second.unmount();
+
+    // A refusal is said too, without the button: asking again would only be refused again.
     api({ "GET /api/v1/overview/book": () => refusal(403, "forbidden", "Your role does not allow this.") });
     renderPage(<Home />, { permissions: SUPERVISOR });
     expect(await screen.findByText("Your role does not allow this.")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Try again" }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 });
 

@@ -4,7 +4,7 @@
 import { keepPreviousData } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useDayBook, useOverview } from "@/api/generated/endpoints/overview/overview";
-import { formatDay, formatWhen, shiftDay, todayIn, useCan, useCompany, useListParams } from "@/lib";
+import { formatDay, formatWhen, isDay, shiftDay, todayIn, useCan, useCompany, useListParams } from "@/lib";
 import { Button, DateInput, Page } from "@/ui";
 import { Attention } from "./Attention";
 import { DayBook } from "./DayBook";
@@ -20,11 +20,14 @@ const REFRESH_MS = 60_000;
 export function TodayPage() {
   const { timezone, currencyLabel } = useCompany();
   const can = useCan();
-  const [filters, setFilter, paging] = useListParams({ day: "" }, LINES);
+  const [filters, setFilter, paging] = useListParams(
+    { day: "" },
+    { pageSize: LINES, shapes: { day: isDay } },
+  );
 
   const today = todayIn(timezone);
-  // Anything that is not a date up to today (a mistyped address) shows today.
-  const day = /^\d{4}-\d{2}-\d{2}$/.test(filters.day) && filters.day <= today ? filters.day : today;
+  // Anything that is not a day up to today (a mistyped address, a day still to come) shows today.
+  const day = filters.day !== "" && filters.day <= today ? filters.day : today;
   const isToday = day === today;
   const refetchInterval = isToday ? REFRESH_MS : false;
 

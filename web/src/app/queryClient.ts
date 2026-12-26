@@ -26,9 +26,9 @@ export function createQueryClient(): QueryClient {
       onError: (error) => {
         // Not when the server could not be reached or fell over: nothing is known to have changed.
         // Not on 401 either: the sign-in has ended and the sign-in page is about to show.
-        const refused =
-          error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 401;
-        if (refused) void queryClient.invalidateQueries();
+        if (error instanceof ApiError && error.refused && error.status !== 401) {
+          void queryClient.invalidateQueries();
+        }
       },
     }),
     defaultOptions: {
@@ -36,10 +36,7 @@ export function createQueryClient(): QueryClient {
         staleTime: 30_000,
         // Asking again will not change a refusal (4xx). A server in trouble or a dropped connection
         // (status 0) might be better in a moment, so those get two more tries.
-        retry: (failureCount, error) => {
-          const refused = error instanceof ApiError && error.status >= 400 && error.status < 500;
-          return !refused && failureCount < 2;
-        },
+        retry: (failureCount, error) => !(error instanceof ApiError && error.refused) && failureCount < 2,
       },
     },
   });
