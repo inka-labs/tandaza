@@ -3,7 +3,7 @@
 
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 import {
   useAddProductUnit,
   useListProductCategories,
@@ -15,7 +15,7 @@ import {
 } from "@/api/generated/endpoints/catalog/catalog";
 import type { ProductPriceRead, ProductRead, ProductUnitRead } from "@/api/generated/model";
 import { ApiError } from "@/api/http";
-import { only, orNull, useCan } from "@/lib";
+import { currencyLabel, only, orNull, useCan } from "@/lib";
 import {
   Button,
   Checkbox,
@@ -41,8 +41,8 @@ import {
   Select,
   Skeleton,
   TextInput,
+  TextLink,
 } from "@/ui";
-import { TABLE_LINK } from "./words";
 
 const LIST = { to: "/catalog/products", label: "Products" };
 
@@ -88,7 +88,12 @@ export function ProductPage() {
       meta={
         <>
           <span className="num">{record.sku}</span>
-          {record.is_active ? null : <span> · Switched off</span>}
+          {record.is_active ? null : (
+            <>
+              {" · "}
+              <InUse active={false} />
+            </>
+          )}
         </>
       }
       back={LIST}
@@ -110,9 +115,9 @@ function Details({ product }: { product: ProductRead }) {
           <span className="num">{product.sku}</span>
         </Fact>
         <Fact label="Name">{product.name}</Fact>
-        <Fact label="Category">{product.category?.name}</Fact>
+        <Fact label="Category">{product.category?.name ?? "None"}</Fact>
         <Fact label="Tax rate (%)">
-          <span className="num">{product.tax_rate}</span>
+          <Quantity value={product.tax_rate} />
         </Fact>
         <Fact label="State">
           <InUse active={product.is_active} />
@@ -233,8 +238,8 @@ function Packs({ product, manage }: { product: ProductRead; manage: boolean }) {
   const [changing, setChanging] = useState<ProductUnitRead | null>(null);
   const [removing, setRemoving] = useState<ProductUnitRead | null>(null);
   const remove = useRemoveProductUnit();
-  // The API lists the base pack first: the smallest, which stock is counted in.
-  const base = product.units[0];
+  // The pack stock is counted in is the one the API marks, wherever it is in the list.
+  const base = product.units.find((unit) => unit.is_base);
 
   function confirmRemove(unit: ProductUnitRead) {
     remove.mutate(
@@ -258,11 +263,19 @@ function Packs({ product, manage }: { product: ProductRead; manage: boolean }) {
       header: "Pack",
       essential: true,
       fill: true,
-      cell: (unit) => <span title={unit.name}>{unit.name}</span>,
+      cell: (unit) =>
+        manage && unit.sold ? (
+          <span className="flex flex-col leading-tight">
+            <span>{unit.name}</span>
+            <span className="text-sm text-ink-2">Sold, so its size is fixed</span>
+          </span>
+        ) : (
+          unit.name
+        ),
     },
     {
       id: "factor",
-      header: "Base units in pack",
+      header: "Holds",
       align: "end",
       essential: true,
       cell: (unit) => <Quantity value={unit.factor} unit={base?.name} />,
@@ -273,16 +286,18 @@ function Packs({ product, manage }: { product: ProductRead; manage: boolean }) {
             id: "actions",
             header: <span className="sr-only">Change or remove</span>,
             align: "end",
+            essential: true,
             cell: (unit) => (
               <span className="inline-flex gap-2">
-                <Button size="sm" aria-label={`Change ${unit.name} pack`} onClick={() => setChanging(unit)}>
-                  Change
+                {/* A sold pack keeps its size, so all that can change is its name. */}
+                <Button size="sm" about={`${unit.name} pack`} onClick={() => setChanging(unit)}>
+                  {unit.sold ? "Rename" : "Change"}
                 </Button>
-                {unit.id !== base?.id ? (
+                {!unit.is_base && !unit.sold ? (
                   <Button
                     size="sm"
                     variant="danger"
-                    aria-label={`Remove ${unit.name} pack`}
+                    about={`${unit.name} pack`}
                     onClick={() => setRemoving(unit)}
                   >
                     Remove
@@ -311,7 +326,7 @@ function Packs({ product, manage }: { product: ProductRead; manage: boolean }) {
           key={changing?.id ?? "new"}
           product={product}
           changing={changing}
-          isBase={changing !== null && changing.id === base?.id}
+          isBase={changing?.is_base ?? false}
           onDone={() => setChanging(null)}
         />
       ) : null}
@@ -321,7 +336,7 @@ function Packs({ product, manage }: { product: ProductRead; manage: boolean }) {
           if (!open) setRemoving(null);
         }}
         title={removing ? `Remove the ${removing.name} pack?` : "Remove pack"}
-        description="Its prices on every list go with it. A pack that has been sold cannot be removed."
+        description="Its prices on every list go with it."
         footer={
           <>
             <Button
@@ -401,14 +416,16 @@ function PackForm({
           <Field label="Pack name" name="name" required>
             <TextInput {...form.register("name")} autoComplete="off" />
           </Field>
-          {isBase ? null : (
+          {changing?.sold ? (
+            <p className="text-ink-2 sm:pt-8">Sold, so its size is fixed.</p>
+          ) : isBase ? null : (
             <Field
-              label="Base units in pack"
+              label="Holds"
               name="factor"
               hint={
                 changing
-                  ? "Base units in this pack. The size can change only while no order has sold the pack."
-                  : "Base units in this pack. A pack's size cannot be changed once it has been sold."
+                  ? "How many of the smallest pack this pack holds. The size can change only while no order has sold the pack."
+                  : "How many of the smallest pack this pack holds. A pack's size cannot be changed once it has been sold."
               }
               required
             >
@@ -437,7 +454,7 @@ function PackForm({
 
 function Prices({ product, manage }: { product: ProductRead; manage: boolean }) {
   const prices = useListProductPrices(product.id);
-  const base = product.units[0];
+  const base = product.units.find((unit) => unit.is_base);
 
   const columns: Column<ProductPriceRead>[] = [
     {
@@ -446,19 +463,23 @@ function Prices({ product, manage }: { product: ProductRead; manage: boolean }) 
       essential: true,
       fill: true,
       cell: (row) => (
-        <Link
+        <TextLink
           to={`/catalog/price-lists/${row.price_list.id}${manage ? `?q=${encodeURIComponent(product.sku)}` : ""}`}
-          title={row.price_list.name}
-          className={TABLE_LINK}
         >
           {row.price_list.name}
-        </Link>
+        </TextLink>
       ),
+    },
+    {
+      id: "currency",
+      header: "Currency",
+      under: "list",
+      cell: (row) => <span className="num">{currencyLabel(row.price_list.currency)}</span>,
     },
     { id: "pack", header: "Pack", essential: true, cell: (row) => row.unit_name },
     {
       id: "factor",
-      header: "Base units",
+      header: "Holds",
       align: "end",
       cell: (row) => <Quantity value={row.factor} unit={base?.name} />,
     },
@@ -468,13 +489,7 @@ function Prices({ product, manage }: { product: ProductRead; manage: boolean }) 
       align: "end",
       essential: true,
       cell: (row) =>
-        row.price === null ? (
-          <span className="text-ink-2">No price yet</span>
-        ) : (
-          <span>
-            <Money value={row.price} /> <span className="text-sm text-ink-2">{row.price_list.currency}</span>
-          </span>
-        ),
+        row.price === null ? <span className="text-ink-2">No price yet</span> : <Money value={row.price} />,
     },
   ];
 

@@ -35,7 +35,7 @@ const EMPTY: Values = {
   sku: "",
   name: "",
   category_id: "",
-  tax_rate: "16.00",
+  tax_rate: "",
   units: [{ name: "Packet", factor: "1" }],
 };
 
@@ -61,7 +61,8 @@ export function ProductFormPage() {
           sku: values.sku.trim(),
           name: values.name.trim(),
           category_id: orNull(values.category_id ?? ""),
-          tax_rate: values.tax_rate.trim(),
+          // Left empty, the API puts the usual rate.
+          ...(orNull(values.tax_rate) ? { tax_rate: values.tax_rate.trim() } : {}),
           units: values.units.map((unit) => ({ name: unit.name.trim(), factor: unit.factor.trim() })),
         },
       },
@@ -69,10 +70,6 @@ export function ProductFormPage() {
         onSuccess: (created) => {
           notify.done("Product added");
           void navigate(`/catalog/products/${created.id}`);
-        },
-        // A category switched off or removed since the form opened: ask again for the choices.
-        onError: (error) => {
-          if (error.code === "unknown_reference") void categories.refetch();
         },
       },
     );
@@ -106,8 +103,7 @@ export function ProductFormPage() {
             <Field
               label="Tax rate (%)"
               name="tax_rate"
-              hint="Percent. Prices on price lists are before tax."
-              required
+              hint="Percent. Leave empty for the usual rate. Prices on price lists are before tax."
             >
               <DecimalInput {...form.register("tax_rate")} />
             </Field>
@@ -122,7 +118,7 @@ export function ProductFormPage() {
 
           <FormSection
             title="Packs"
-            description="The base unit is the smallest amount the product is sold in; stock is counted in it."
+            description="Stock is counted in the smallest pack. Each other pack holds a number of it."
           >
             <div className="flex flex-col gap-5">
               {units.fields.map((unit, index) => (
@@ -131,9 +127,9 @@ export function ProductFormPage() {
                     <TextInput {...form.register(`units.${index}.name`)} autoComplete="off" />
                   </Field>
                   <Field
-                    label="Base units in pack"
+                    label="Holds"
                     name={`units.${index}.factor`}
-                    hint={index === 0 ? "Exactly one pack must hold 1: the base unit." : undefined}
+                    hint={index === 0 ? "Write 1 for the smallest pack." : undefined}
                     required
                   >
                     <DecimalInput {...form.register(`units.${index}.factor`)} />
@@ -142,7 +138,7 @@ export function ProductFormPage() {
                     <Button
                       variant="quiet"
                       className="justify-self-start sm:col-span-2"
-                      aria-label={`Remove pack ${index + 1}`}
+                      about={`pack ${index + 1}`}
                       onClick={() => units.remove(index)}
                     >
                       Remove

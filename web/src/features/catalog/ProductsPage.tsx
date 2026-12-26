@@ -1,7 +1,6 @@
 // The list of products: what the company sells, in which packs, at what tax rate.
 
 import { keepPreviousData } from "@tanstack/react-query";
-import { Link } from "react-router";
 import { useListProductCategories, useListProducts } from "@/api/generated/endpoints/catalog/catalog";
 import type { ProductRead } from "@/api/generated/model";
 import { isId, useCan, useListParams } from "@/lib";
@@ -18,10 +17,12 @@ import {
   Page,
   Pager,
   Panel,
+  Quantity,
   SearchBox,
   Select,
+  TextLink,
 } from "@/ui";
-import { IS_ACTIVE, TABLE_LINK } from "./words";
+import { IS_ACTIVE } from "./words";
 
 const FILTERS = { q: "", category: "", state: "active" };
 
@@ -55,11 +56,7 @@ export function ProductsPage() {
       header: "Product",
       essential: true,
       fill: true,
-      cell: (product) => (
-        <Link to={`/catalog/products/${product.id}`} title={product.name} className={TABLE_LINK}>
-          {product.name}
-        </Link>
-      ),
+      cell: (product) => <TextLink to={`/catalog/products/${product.id}`}>{product.name}</TextLink>,
     },
     {
       id: "sku",
@@ -81,7 +78,7 @@ export function ProductsPage() {
       id: "tax",
       header: "Tax rate (%)",
       align: "end",
-      cell: (product) => <span className="num">{product.tax_rate}</span>,
+      cell: (product) => <Quantity value={product.tax_rate} />,
     },
     {
       id: "state",

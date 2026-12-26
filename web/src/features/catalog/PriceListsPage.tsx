@@ -1,9 +1,8 @@
 // The price lists, and which one is the default: the one an order uses when its customer has none.
 
-import { Link } from "react-router";
 import { useListPriceLists, useUpdatePriceList } from "@/api/generated/endpoints/catalog/catalog";
 import type { PriceListRead } from "@/api/generated/model";
-import { useCan, useListParams } from "@/lib";
+import { currencyLabel, useCan, useListParams } from "@/lib";
 import {
   Button,
   type Column,
@@ -14,13 +13,15 @@ import {
   InUse,
   LinkButton,
   NoAccessPage,
+  Notice,
   notify,
   Page,
   Panel,
   SearchBox,
   Select,
+  TextLink,
 } from "@/ui";
-import { IS_ACTIVE, TABLE_LINK } from "./words";
+import { IS_ACTIVE } from "./words";
 
 // A short list that is not paged, so it opens showing every list: which one is the default matters
 // even when that one has been switched off.
@@ -60,13 +61,13 @@ export function PriceListsPage() {
       header: "Price list",
       essential: true,
       fill: true,
-      cell: (list) => (
-        <Link to={`/catalog/price-lists/${list.id}`} title={list.name} className={TABLE_LINK}>
-          {list.name}
-        </Link>
-      ),
+      cell: (list) => <TextLink to={`/catalog/price-lists/${list.id}`}>{list.name}</TextLink>,
     },
-    { id: "currency", header: "Currency", cell: (list) => <span className="num">{list.currency}</span> },
+    {
+      id: "currency",
+      header: "Currency",
+      cell: (list) => <span className="num">{currencyLabel(list.currency)}</span>,
+    },
     {
       id: "default",
       header: "Default",
@@ -79,7 +80,7 @@ export function PriceListsPage() {
             size="sm"
             loading={update.isPending && update.variables?.priceListId === list.id}
             disabled={update.isPending}
-            aria-label={`Make default ${list.name}`}
+            about={list.name}
             onClick={() => makeDefault(list)}
           >
             Make default
@@ -106,9 +107,10 @@ export function PriceListsPage() {
       }
     >
       {noDefault ? (
-        <p className="mb-5 rounded-md border border-rule bg-page px-4 py-3">
-          No list is the default, so orders without a price list are refused. Choose one with Make default.
-        </p>
+        <Notice>
+          No price list is the default. Make one the default: it gives the prices for every customer who has
+          no list of their own.
+        </Notice>
       ) : null}
       <FilterBar
         active={filters.state === FILTERS.state ? 0 : 1}

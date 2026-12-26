@@ -1,7 +1,6 @@
 // Product categories: how the company groups what it sells. Reached from the products page.
 
 import { keepPreviousData } from "@tanstack/react-query";
-import { Link } from "react-router";
 import {
   useListProductCategories,
   useUpdateProductCategory,
@@ -24,8 +23,9 @@ import {
   Panel,
   SearchBox,
   Select,
+  TextLink,
 } from "@/ui";
-import { IS_ACTIVE, TABLE_LINK } from "./words";
+import { IS_ACTIVE } from "./words";
 
 const FILTERS = { q: "", state: "active" };
 
@@ -70,13 +70,9 @@ export function CategoriesPage() {
       fill: true,
       cell: (category) =>
         manage ? (
-          <Link to={`/catalog/categories/${category.id}/edit`} title={category.name} className={TABLE_LINK}>
-            {category.name}
-          </Link>
+          <TextLink to={`/catalog/categories/${category.id}/edit`}>{category.name}</TextLink>
         ) : (
-          <span className="font-semibold" title={category.name}>
-            {category.name}
-          </span>
+          <span className="font-semibold">{category.name}</span>
         ),
     },
     {
@@ -97,7 +93,7 @@ export function CategoriesPage() {
                 size="sm"
                 loading={update.isPending && update.variables?.itemId === category.id}
                 disabled={update.isPending}
-                aria-label={`${category.is_active ? "Switch off" : "Switch on"} ${category.name}`}
+                about={category.name}
                 onClick={() => switchTo(category, !category.is_active)}
               >
                 {category.is_active ? "Switch off" : "Switch on"}

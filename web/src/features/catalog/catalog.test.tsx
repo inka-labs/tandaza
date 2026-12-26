@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mockApi, refusal, renderPage } from "@/test/app";
+import { notify } from "@/ui";
 import CatalogRoutes from "./routes";
 
 const VIEW = ["catalog.view"];
@@ -22,8 +23,8 @@ const product = {
   tax_rate: "16.00",
   is_active: true,
   units: [
-    { id: PACKET, name: "Packet", factor: "1.000" },
-    { id: CARTON, name: "Carton", factor: "48.000" },
+    { id: CARTON, name: "Carton", factor: "48.000", sold: false, is_base: false },
+    { id: PACKET, name: "Packet", factor: "1.000", sold: false, is_base: true },
   ],
 };
 const standard = { id: LIST, name: "Standard", currency: "KES", is_default: true, is_active: true };
@@ -52,8 +53,8 @@ describe("the list of products", () => {
 
     const row = (await screen.findByRole("link", { name: product.name })).closest("tr");
     if (!row) throw new Error("no row");
-    expect(within(row).getByText("Packet, Carton")).toBeInTheDocument();
-    expect(within(row).getByText("16.00")).toBeInTheDocument();
+    expect(within(row).getByText("Carton, Packet")).toBeInTheDocument();
+    expect(within(row).getByText("16")).toBeInTheDocument();
     expect(Object.fromEntries(api.to("GET /api/v1/catalog/products")[0]?.url.searchParams ?? [])).toEqual({
       q: "tea",
       category_id: TEA,
@@ -123,7 +124,7 @@ describe("adding a product", () => {
     await userEvent.type(screen.getByLabelText("Name"), "Test tea");
     await userEvent.click(screen.getByRole("button", { name: "Add another pack" }));
     await userEvent.type(screen.getAllByLabelText("Pack name")[1] as HTMLElement, "Carton");
-    await userEvent.type(screen.getAllByLabelText("Base units in pack")[1] as HTMLElement, "12");
+    await userEvent.type(screen.getAllByLabelText("Holds")[1] as HTMLElement, "12");
     await userEvent.click(screen.getByRole("button", { name: "Add product" }));
 
     await waitFor(() =>
@@ -133,12 +134,40 @@ describe("adding a product", () => {
       sku: "T-1",
       name: "Test tea",
       category_id: null,
-      tax_rate: "16.00",
       units: [
         { name: "Packet", factor: "1" },
         { name: "Carton", factor: "12" },
       ],
     });
+  });
+
+  it("sends the tax rate only when one was typed, and the API puts the usual one otherwise", async () => {
+    const api = mockApi({ ...categories, "POST /api/v1/catalog/products": () => product });
+    open("/catalog/products/new", MANAGE);
+    const tax = await screen.findByLabelText(/^Tax rate/);
+    expect(tax).toHaveValue("");
+    await userEvent.type(screen.getByLabelText("SKU"), "T-2");
+    await userEvent.type(screen.getByLabelText("Name"), "Zero tea");
+    await userEvent.type(tax, "0");
+    await userEvent.click(screen.getByRole("button", { name: "Add product" }));
+    await waitFor(() => expect(api.to("POST /api/v1/catalog/products")).toHaveLength(1));
+    expect(api.to("POST /api/v1/catalog/products")[0]?.body).toMatchObject({ tax_rate: "0" });
+  });
+
+  it("asks again for the categories when the API says the one chosen is gone", async () => {
+    const api = mockApi({
+      ...categories,
+      "POST /api/v1/catalog/products": () =>
+        refusal(422, "unknown_reference", "That category does not exist.", [
+          { field: "category_id", message: "That category does not exist." },
+        ]),
+    });
+    open("/catalog/products/new", MANAGE);
+    await userEvent.type(await screen.findByLabelText("SKU"), "T-3");
+    await userEvent.type(screen.getByLabelText("Name"), "Tea");
+    await userEvent.click(screen.getByRole("button", { name: "Add product" }));
+    await screen.findByText("That category does not exist.");
+    await waitFor(() => expect(api.to("GET /api/v1/catalog/categories").length).toBeGreaterThan(1));
   });
 
   it("shows the API's sentence beside the field it is about, and keeps what was typed", async () => {
@@ -160,14 +189,17 @@ describe("adding a product", () => {
     expect(router.state.location.pathname).toBe("/catalog/products/new");
   });
 
-  it("is a page a role without catalog.manage cannot open", async () => {
-    const api = mockApi({});
-    open("/catalog/products/new", VIEW);
-    expect(
-      await screen.findByRole("heading", { name: "Your role cannot open this page" }),
-    ).toBeInTheDocument();
-    expect(api.calls).toHaveLength(0);
-  });
+  it.each(["/catalog/products/new", "/catalog/categories/new", "/catalog/price-lists/new"])(
+    "is a page a role without catalog.manage cannot open: %s",
+    async (path) => {
+      const api = mockApi({});
+      open(path, VIEW);
+      expect(
+        await screen.findByRole("heading", { name: "Your role cannot open this page" }),
+      ).toBeInTheDocument();
+      expect(api.calls).toHaveLength(0);
+    },
+  );
 });
 
 describe("one product", () => {
@@ -217,7 +249,7 @@ describe("one product", () => {
     });
     open(`/catalog/products/${PRODUCT}`, MANAGE);
     await userEvent.type(await screen.findByLabelText("Pack name"), "Carton");
-    await userEvent.type(screen.getAllByLabelText(/^Base units in pack/)[0] as HTMLElement, "24");
+    await userEvent.type(screen.getAllByLabelText(/^Holds/)[0] as HTMLElement, "24");
     await userEvent.click(screen.getByRole("button", { name: "Add pack" }));
     expect(await screen.findByText("This product already has a unit called 'Carton'.")).toBeInTheDocument();
     refuse = false;
@@ -235,6 +267,135 @@ describe("one product", () => {
     await screen.findByRole("heading", { name: product.name });
     expect(screen.getByRole("button", { name: "Remove Carton pack" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove Packet pack" })).not.toBeInTheDocument();
+  });
+
+  it("takes the pack the API marks as the smallest, wherever it is and whatever its size", async () => {
+    const sachets = {
+      ...product,
+      units: [
+        { id: CARTON, name: "Carton", factor: "12.000", sold: false, is_base: false },
+        { id: PACKET, name: "Sachet", factor: "6.000", sold: false, is_base: true },
+      ],
+    };
+    mockApi({ ...routes, [`GET /api/v1/catalog/products/${PRODUCT}`]: () => sachets });
+    open(`/catalog/products/${PRODUCT}`, MANAGE);
+    await screen.findByRole("heading", { name: product.name });
+    expect(screen.getByRole("button", { name: "Remove Carton pack" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove Sachet pack" })).not.toBeInTheDocument();
+    // A pack's size is said in the smallest pack's name, in a column headed Holds.
+    const packs = within(screen.getByRole("table", { name: "Packs of this product" }));
+    expect(packs.getByRole("columnheader", { name: "Holds" })).toBeInTheDocument();
+    const cartonRow = screen.getByRole("row", { name: /Carton/ });
+    expect(cartonRow).toHaveTextContent("12 sachets");
+    await userEvent.click(screen.getByRole("button", { name: "Change Sachet pack" }));
+    expect(screen.queryByLabelText(/^Holds/)).not.toBeInTheDocument();
+  });
+
+  const sold = {
+    ...product,
+    units: [
+      { id: CARTON, name: "Carton", factor: "48.000", sold: true, is_base: false },
+      { id: PACKET, name: "Packet", factor: "1.000", sold: true, is_base: true },
+    ],
+  };
+
+  it("offers a sold pack to be renamed only: no Remove, no size, and says why", async () => {
+    const api = mockApi({
+      ...routes,
+      [`GET /api/v1/catalog/products/${PRODUCT}`]: () => sold,
+      [`PATCH /api/v1/catalog/products/${PRODUCT}/units/${CARTON}`]: () => sold,
+    });
+    open(`/catalog/products/${PRODUCT}`, MANAGE);
+    await screen.findByRole("heading", { name: product.name });
+    expect(screen.queryByRole("button", { name: /^Remove/ })).not.toBeInTheDocument();
+    expect(screen.getAllByText("Sold, so its size is fixed")).toHaveLength(2);
+    await userEvent.click(screen.getByRole("button", { name: "Rename Carton pack" }));
+    expect(screen.getByRole("heading", { name: "Change the Carton pack" })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Holds/)).not.toBeInTheDocument();
+    expect(screen.getByText("Sold, so its size is fixed.")).toBeInTheDocument();
+    const name = screen.getByLabelText("Pack name");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Case");
+    await userEvent.click(screen.getByRole("button", { name: "Save pack" }));
+    await waitFor(() =>
+      expect(api.to(`PATCH /api/v1/catalog/products/${PRODUCT}/units/${CARTON}`)).toHaveLength(1),
+    );
+    expect(api.to(`PATCH /api/v1/catalog/products/${PRODUCT}/units/${CARTON}`)[0]?.body).toEqual({
+      name: "Case",
+    });
+  });
+
+  it("sends only the size when only the size of a pack that was never sold was changed", async () => {
+    const api = mockApi({
+      ...routes,
+      [`PATCH /api/v1/catalog/products/${PRODUCT}/units/${CARTON}`]: () => product,
+    });
+    open(`/catalog/products/${PRODUCT}`, MANAGE);
+    await userEvent.click(await screen.findByRole("button", { name: "Change Carton pack" }));
+    const size = screen.getAllByLabelText(/^Holds/)[0] as HTMLElement;
+    await userEvent.clear(size);
+    await userEvent.type(size, "24");
+    await userEvent.click(screen.getByRole("button", { name: "Save pack" }));
+    await waitFor(() =>
+      expect(api.to(`PATCH /api/v1/catalog/products/${PRODUCT}/units/${CARTON}`)).toHaveLength(1),
+    );
+    expect(api.to(`PATCH /api/v1/catalog/products/${PRODUCT}/units/${CARTON}`)[0]?.body).toEqual({
+      factor: "24",
+    });
+  });
+
+  it("sends only the name when a pack is renamed", async () => {
+    const api = mockApi({
+      ...routes,
+      [`PATCH /api/v1/catalog/products/${PRODUCT}/units/${CARTON}`]: () => product,
+    });
+    open(`/catalog/products/${PRODUCT}`, MANAGE);
+    await userEvent.click(await screen.findByRole("button", { name: "Change Carton pack" }));
+    const name = screen.getByLabelText("Pack name");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Case");
+    await userEvent.click(screen.getByRole("button", { name: "Save pack" }));
+    await waitFor(() =>
+      expect(api.to(`PATCH /api/v1/catalog/products/${PRODUCT}/units/${CARTON}`)).toHaveLength(1),
+    );
+    expect(api.to(`PATCH /api/v1/catalog/products/${PRODUCT}/units/${CARTON}`)[0]?.body).toEqual({
+      name: "Case",
+    });
+  });
+
+  it("writes None for a product with no category, and names the currency once, not on each price", async () => {
+    mockApi({
+      ...routes,
+      [`GET /api/v1/catalog/products/${PRODUCT}`]: () => ({ ...product, category: null, category_id: null }),
+    });
+    open(`/catalog/products/${PRODUCT}`, VIEW);
+    expect(await screen.findByText("None")).toBeInTheDocument();
+    const table = await screen.findByRole("table", { name: "Prices of this product on every price list" });
+    expect(within(table).getByText("62.00")).toBeInTheDocument();
+    // The currency is a column of its own (the list's), not a suffix on each figure.
+    expect(within(table).getByRole("columnheader", { name: "Currency" })).toBeInTheDocument();
+    expect(within(table).getByText("62.00").parentElement?.textContent).toBe("62.00");
+  });
+
+  it("links a price list with the SKU search for a manager, and plainly for a viewer", async () => {
+    mockApi(routes);
+    const viewer = open(`/catalog/products/${PRODUCT}`, VIEW);
+    const plain = await screen.findAllByRole("link", { name: "Standard" });
+    expect(plain[0]).toHaveAttribute("href", `/catalog/price-lists/${LIST}`);
+    viewer.unmount();
+    open(`/catalog/products/${PRODUCT}`, MANAGE);
+    const manager = await screen.findAllByRole("link", { name: "Standard" });
+    expect(manager[0]).toHaveAttribute("href", `/catalog/price-lists/${LIST}?q=TEA-BLK-100`);
+  });
+
+  it("shows a switched-off product as switched off in the heading's details", async () => {
+    mockApi({
+      ...routes,
+      [`GET /api/v1/catalog/products/${PRODUCT}`]: () => ({ ...product, is_active: false }),
+    });
+    open(`/catalog/products/${PRODUCT}`, VIEW);
+    await screen.findByRole("heading", { name: product.name });
+    expect(screen.getAllByText("Switched off").length).toBeGreaterThan(0);
   });
 
   it("says not found for a product the API does not know", async () => {
@@ -333,11 +494,53 @@ describe("price lists", () => {
   it("says when no list is the default, to a manager only", async () => {
     mockApi({ "GET /api/v1/catalog/price-lists": () => [wholesale] });
     const manager = open("/catalog/price-lists", MANAGE);
-    expect(await screen.findByText(/No list is the default/)).toBeInTheDocument();
+    expect(await screen.findByRole("note")).toHaveTextContent(
+      "No price list is the default. Make one the default: it gives the prices for every customer who has no list of their own.",
+    );
     manager.unmount();
     open("/catalog/price-lists", VIEW);
     await screen.findByRole("link", { name: "Wholesale" });
-    expect(screen.queryByText(/No list is the default/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No price list is the default/)).not.toBeInTheDocument();
+  });
+
+  it("does not say no list is the default while a search hides the default list", async () => {
+    mockApi({
+      "GET /api/v1/catalog/price-lists": (call) =>
+        call.url.searchParams.get("q") ? [wholesale] : [standard, wholesale],
+    });
+    open("/catalog/price-lists?q=whole", MANAGE);
+    await screen.findByRole("link", { name: "Wholesale" });
+    expect(screen.queryByText(/No price list is the default/)).not.toBeInTheDocument();
+  });
+
+  it("writes the company's currency the way the rest of the app does", async () => {
+    mockApi({ "GET /api/v1/catalog/price-lists": () => [standard] });
+    open("/catalog/price-lists", VIEW);
+    await screen.findByRole("link", { name: "Standard" });
+    expect(within(screen.getByRole("table")).getByText("KSh")).toBeInTheDocument();
+  });
+
+  it("writes another currency by its short form where it has one, and by its code where it has none", async () => {
+    mockApi({
+      "GET /api/v1/catalog/price-lists": () => [
+        { ...standard, currency: "UGX" },
+        { ...standard, id: "33333333-3333-4333-8333-333333333333", name: "Export", currency: "EUR" },
+      ],
+    });
+    open("/catalog/price-lists", VIEW);
+    await screen.findByRole("link", { name: "Export" });
+    const table = within(screen.getByRole("table"));
+    expect(table.getByText("USh")).toBeInTheDocument();
+    expect(table.getByText("EUR")).toBeInTheDocument();
+  });
+
+  it("starts a new list in the company's own currency, and asks for the code in plain words", async () => {
+    mockApi({});
+    open("/catalog/price-lists/new", MANAGE);
+    const currency = await screen.findByLabelText("Currency");
+    expect(currency).toHaveValue("KES");
+    expect(currency).toHaveAccessibleDescription(/three-letter code/);
+    expect(currency).not.toHaveAccessibleDescription(/ISO/);
   });
 
   it("sends a new list with the currency as typed and goes to it", async () => {
@@ -474,7 +677,7 @@ describe("one price list", () => {
     });
     open(`/catalog/price-lists/${LIST}`, MANAGE);
     await userEvent.click(
-      await screen.findByRole("button", { name: `Remove price for ${product.name}, Packet` }),
+      await screen.findByRole("button", { name: `Remove price ${product.name}, Packet` }),
     );
     expect(api.calls.filter((call) => call.method === "DELETE")).toHaveLength(0);
     await userEvent.click(screen.getByRole("button", { name: "Remove price" }));
@@ -487,6 +690,75 @@ describe("one price list", () => {
     });
     open(`/catalog/price-lists/${LIST}`, VIEW);
     expect(await screen.findByRole("heading", { name: "Price list not found" })).toBeInTheDocument();
+  });
+
+  it("sends a price exactly as typed, trailing zero and all", async () => {
+    const api = mockApi({ ...routes, [`PUT /api/v1/catalog/price-lists/${LIST}/prices`]: () => undefined });
+    open(`/catalog/price-lists/${LIST}`, MANAGE);
+    await userEvent.type(await screen.findByLabelText(`Price for ${product.name}, Carton`), " 150.50 ");
+    await userEvent.click(screen.getByRole("button", { name: "Save prices" }));
+    await waitFor(() => expect(api.to(`PUT /api/v1/catalog/price-lists/${LIST}/prices`)).toHaveLength(1));
+    expect(api.to(`PUT /api/v1/catalog/price-lists/${LIST}/prices`)[0]?.body).toEqual({
+      prices: [{ product_unit_id: CARTON, price: "150.50" }],
+    });
+  });
+
+  it("names the currency once, in the heading, the way the rest of the app does", async () => {
+    mockApi(routes);
+    open(`/catalog/price-lists/${LIST}`, VIEW);
+    await screen.findByText("62.00");
+    expect(screen.getByRole("columnheader", { name: "Price (KSh)" })).toBeInTheDocument();
+    expect(screen.getByText("Prices in KSh, before tax")).toBeInTheDocument();
+  });
+
+  it("offers Make default on the list's own page only while the list is switched on", async () => {
+    const wholesale = { ...standard, is_default: false };
+    const on = mockApi({ ...routes, [`GET /api/v1/catalog/price-lists/${LIST}`]: () => wholesale });
+    const first = open(`/catalog/price-lists/${LIST}`, MANAGE);
+    expect(await screen.findByRole("button", { name: "Make default" })).toBeInTheDocument();
+    first.unmount();
+    expect(on.calls.length).toBeGreaterThan(0);
+
+    mockApi({
+      ...routes,
+      [`GET /api/v1/catalog/price-lists/${LIST}`]: () => ({ ...wholesale, is_active: false }),
+    });
+    open(`/catalog/price-lists/${LIST}`, MANAGE);
+    await screen.findByRole("button", { name: "Save changes" });
+    expect(screen.queryByRole("button", { name: "Make default" })).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Switched off/).length).toBeGreaterThan(0);
+  });
+
+  it("sends only the name when a list is renamed", async () => {
+    const api = mockApi({
+      ...routes,
+      [`PATCH /api/v1/catalog/price-lists/${LIST}`]: () => ({ ...standard, name: "Retail" }),
+    });
+    open(`/catalog/price-lists/${LIST}`, MANAGE);
+    const name = await screen.findByLabelText("Name");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Retail");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(api.to(`PATCH /api/v1/catalog/price-lists/${LIST}`)).toHaveLength(1));
+    expect(api.to(`PATCH /api/v1/catalog/price-lists/${LIST}`)[0]?.body).toEqual({ name: "Retail" });
+  });
+
+  it("says the API's sentence when a price cannot be removed", async () => {
+    const problem = vi.spyOn(notify, "problem");
+    mockApi({
+      ...routes,
+      [`DELETE /api/v1/catalog/price-lists/${LIST}/prices/${PACKET}`]: () =>
+        refusal(409, "conflict", "That price is in use."),
+    });
+    open(`/catalog/price-lists/${LIST}`, MANAGE);
+    await userEvent.click(
+      await screen.findByRole("button", { name: `Remove price ${product.name}, Packet` }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Remove price" }));
+    await waitFor(() => expect(problem).toHaveBeenCalled());
+    expect((problem.mock.calls[0]?.[0] as { detail: string } | undefined)?.detail).toBe(
+      "That price is in use.",
+    );
   });
 
   it("says nothing is waiting when the Waiting filter is empty", async () => {

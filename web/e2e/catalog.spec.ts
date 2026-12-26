@@ -3,6 +3,9 @@ import { expect, test } from "./fixtures";
 
 const unique = () => Math.random().toString(36).slice(2, 8).toUpperCase();
 
+/** What the page writes for an amount the API sent: grouped in thousands. Only the test does this. */
+const shown = (value: string) => Number(value).toLocaleString("en-US", { minimumFractionDigits: 2 });
+
 interface Product {
   id: string;
   sku: string;
@@ -23,7 +26,7 @@ test("add a product, price its packs on the default list, and find the prices af
   await page.getByLabel("Name", { exact: true }).fill(`Test tea ${sku}`);
   await page.getByRole("button", { name: "Add another pack" }).click();
   await page.getByLabel("Pack name").nth(1).fill("Carton");
-  await page.getByLabel("Base units in pack").nth(1).fill("12");
+  await page.getByLabel("Holds").nth(1).fill("12");
   await page.getByRole("button", { name: "Add product" }).click();
 
   await expect(page.getByRole("heading", { name: `Test tea ${sku}` })).toBeVisible();
@@ -147,13 +150,13 @@ test("a pack can be added, changed and removed on the product page", async ({ pa
   await signIn(`/catalog/products/${made.id}`);
   const packs = page.getByRole("table", { name: "Packs of this product" });
   await page.getByLabel("Pack name").fill("Carton");
-  await page.getByLabel(/^Base units in pack/).fill("24");
+  await page.getByLabel(/^Holds/).fill("24");
   await page.getByRole("button", { name: "Add pack" }).click();
   await expect(page.getByText("Pack added")).toBeVisible();
   await expect(packs.getByRole("row", { name: /^Carton/ })).toContainText("24 packets");
 
   await page.getByRole("button", { name: "Change Carton pack" }).click();
-  await page.getByLabel(/^Base units in pack/).fill("20");
+  await page.getByLabel(/^Holds/).fill("20");
   const saved = page.waitForRequest((request) => request.method() === "PATCH");
   await page.getByRole("button", { name: "Save pack" }).click();
   expect((await saved).postDataJSON()).toEqual({ factor: "20" });
@@ -165,12 +168,94 @@ test("a pack can be added, changed and removed on the product page", async ({ pa
   await expect(page.getByRole("button", { name: "Remove Packet pack" })).toHaveCount(0);
 });
 
+test("a pack an order has used can be renamed but not resized or removed, and the page says why", async ({
+  page,
+  api,
+  trading,
+  signIn,
+}) => {
+  const sku = `S-${unique()}`;
+  const made = await api.post<Product>("/api/v1/catalog/products", {
+    sku,
+    name: `Sold ${sku}`,
+    units: [
+      { name: "Packet", factor: "1" },
+      { name: "Carton", factor: "6" },
+    ],
+  });
+  await api.put(`/api/v1/catalog/price-lists/${trading.priceList.id}/prices`, {
+    prices: made.units.map((unit) => ({ product_unit_id: unit.id, price: "10.00" })),
+  });
+  const carton = made.units.find((unit) => unit.name === "Carton");
+  await api.post("/api/v1/orders", {
+    customer_id: trading.customer.id,
+    warehouse_id: trading.van.id,
+    lines: [{ product_unit_id: carton?.id, quantity: "1" }],
+    confirm: false,
+  });
+
+  await signIn(`/catalog/products/${made.id}`);
+  // On a phone too: the pack's actions are not dropped from the table.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("button", { name: "Rename Carton pack", exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.getByText("Sold, so its size is fixed", { exact: true })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Remove Carton pack", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Rename Carton pack", exact: true }).click();
+  await expect(page.getByLabel(/^Holds/)).toHaveCount(0);
+  await page.getByLabel("Pack name").fill("Case");
+  const saved = page.waitForRequest((request) => request.method() === "PATCH");
+  await page.getByRole("button", { name: "Save pack" }).click();
+  expect((await saved).postDataJSON()).toEqual({ name: "Case" });
+  await expect(
+    page.getByRole("table", { name: "Packs of this product" }).getByRole("row", { name: /^Case/ }),
+  ).toBeVisible();
+});
+
+test("a price is removed from the list after a second look, from a button that names its pack", async ({
+  page,
+  api,
+  trading,
+  signIn,
+}) => {
+  const sku = `D-${unique()}`;
+  const made = await api.post<Product>("/api/v1/catalog/products", {
+    sku,
+    name: `Dropped ${sku}`,
+    units: [{ name: "Packet", factor: "1" }],
+  });
+  const unit = made.units[0];
+  await api.put(`/api/v1/catalog/price-lists/${trading.priceList.id}/prices`, {
+    prices: [{ product_unit_id: unit?.id, price: "10.00" }],
+  });
+  await signIn(`/catalog/price-lists/${trading.priceList.id}?q=${sku}`);
+  await page.getByRole("button", { name: `Remove price Dropped ${sku}, Packet`, exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove price" }).click();
+  await expect(page.getByRole("textbox", { name: `Price for Dropped ${sku}, Packet` })).toHaveValue("");
+  const stored = await api.get<{ items: { price: string | null }[] }>(
+    `/api/v1/catalog/price-lists/${trading.priceList.id}/prices`,
+    { query: { q: sku } },
+  );
+  expect(stored.items.map((row) => row.price)).toEqual([null]);
+});
+
 test("a role that may look but not change sees no way to change", async ({
   page,
+  api,
   trading,
   person,
   signIn,
 }) => {
+  const prices = await api.get<{ price: string | null }[]>(
+    `/api/v1/catalog/products/${trading.product.id}/prices`,
+  );
+  const listed = await api.get<{ items: { price: string | null }[] }>(
+    `/api/v1/catalog/price-lists/${trading.priceList.id}/prices`,
+    { query: { limit: 50 } },
+  );
+  const stored = prices.find((row) => row.price)?.price;
+  const first = listed.items.find((row) => row.price)?.price;
+  if (!stored || !first) throw new Error("the trading product has no price on the list");
   await signIn("/catalog/products", await person("Supervisor"));
   await expect(page.getByRole("link", { name: trading.product.name })).toBeVisible();
   await expect(page.getByRole("link", { name: "Add product" })).toHaveCount(0);
@@ -179,13 +264,15 @@ test("a role that may look but not change sees no way to change", async ({
   await expect(page.getByRole("heading", { name: trading.product.name })).toBeVisible();
   await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add pack" })).toHaveCount(0);
-  await expect(page.getByRole("table", { name: "Prices of this product on every price list" })).toContainText(
-    "100.00",
-  );
+  const onProduct = page.getByRole("table", { name: "Prices of this product on every price list" });
+  await expect(onProduct).toContainText(shown(stored));
+  // The currency is named once, in its own column, and not after each figure.
+  await expect(onProduct).not.toContainText(`${shown(stored)} KES`);
 
   await page.goto(`/catalog/price-lists/${trading.priceList.id}`);
   await expect(page.getByRole("heading", { name: "Standard" })).toBeVisible();
-  await expect(page.getByText("2,280.00")).toBeVisible();
+  await expect(page.getByText(shown(first)).first()).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Price (KSh)" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: /^Price for/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Remove price/ })).toHaveCount(0);
 
@@ -216,9 +303,21 @@ test("filters live in the address, and survive a reload and the back button", as
 
   await page.getByLabel("State").selectOption("all");
   await expect(page).toHaveURL(/state=all/);
+  await page.getByLabel("Category").selectOption(category.id);
+  await expect(page).toHaveURL(new RegExp(`category=${category.id}`));
   await page.reload();
   await expect(page.getByLabel("State")).toHaveValue("all");
+  await expect(page.getByLabel("Category")).toHaveValue(category.id);
   await expect(page.getByRole("link", { name: `Filtered ${sku}` })).toBeVisible();
+
+  // Open the product and come back: the list is as it was left.
+  await page.getByRole("link", { name: `Filtered ${sku}` }).click();
+  await expect(page.getByRole("heading", { name: `Filtered ${sku}` })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`q=${sku}`));
+  await expect(page).toHaveURL(new RegExp(`category=${category.id}`));
+  await expect(page.getByRole("searchbox", { name: "Search products" })).toHaveValue(sku);
+  await expect(page.getByLabel("Category")).toHaveValue(category.id);
 
   await page.getByRole("searchbox", { name: "Search products" }).fill("zzzz-nothing");
   await expect(page.getByText("No products match")).toBeVisible();
@@ -261,6 +360,21 @@ test("a price list can be added as the default, and a category added, refused tw
   await expect(page.getByRole("link", { name })).toHaveCount(0);
   await page.getByLabel("State").selectOption("off");
   await expect(page.getByRole("link", { name })).toBeVisible();
+});
+
+test("a catalog address with a malformed id shows its not-found page, not an error panel", async ({
+  page,
+  signIn,
+}) => {
+  await signIn("/catalog/products/abc");
+  await expect(page.getByRole("heading", { name: "Product not found" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.goto("/catalog/price-lists/abc");
+  await expect(page.getByRole("heading", { name: "Price list not found" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.goto("/catalog/categories/abc/edit");
+  await expect(page.getByRole("heading", { name: "Category not found" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
 test("the catalog pages pass the accessibility checks and fit a phone", async ({

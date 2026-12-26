@@ -5,7 +5,7 @@
 import { keepPreviousData } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 import {
   useListPrices,
   useReadPriceList,
@@ -15,7 +15,7 @@ import {
 } from "@/api/generated/endpoints/catalog/catalog";
 import type { PriceListRead, PriceRead } from "@/api/generated/model";
 import { ApiError } from "@/api/http";
-import { only, useCan, useListParams } from "@/lib";
+import { currencyLabel, only, useCan, useListParams } from "@/lib";
 import {
   Button,
   Checkbox,
@@ -28,6 +28,7 @@ import {
   FilterBar,
   Form,
   FormActions,
+  InUse,
   Money,
   NoAccessPage,
   NotFoundPage,
@@ -40,8 +41,8 @@ import {
   Select,
   Skeleton,
   TextInput,
+  TextLink,
 } from "@/ui";
-import { TABLE_LINK } from "./words";
 
 const LIST = { to: "/catalog/price-lists", label: "Price lists" };
 const FILTERS = { q: "", show: "" };
@@ -103,6 +104,7 @@ export function PriceListPage() {
 }
 
 function Loaded({ list, manage }: { list: PriceListRead; manage: boolean }) {
+  const currency = currencyLabel(list.currency);
   const [filters, setFilter, paging] = useListParams(FILTERS, PAGE);
   // Prices typed and not yet saved, by pack. They are kept while the person searches and pages.
   const [edits, setEdits] = useState<ReadonlyMap<string, Edit>>(new Map());
@@ -197,17 +199,13 @@ function Loaded({ list, manage }: { list: PriceListRead; manage: boolean }) {
       header: "Product",
       essential: true,
       fill: true,
-      cell: (row) => (
-        <Link to={`/catalog/products/${row.product_id}`} title={row.product_name} className={TABLE_LINK}>
-          {row.product_name}
-        </Link>
-      ),
+      cell: (row) => <TextLink to={`/catalog/products/${row.product_id}`}>{row.product_name}</TextLink>,
     },
     { id: "sku", header: "SKU", under: "product", cell: (row) => <span className="num">{row.sku}</span> },
     { id: "pack", header: "Pack", essential: true, cell: (row) => row.unit_name },
     {
       id: "price",
-      header: `Price (${list.currency})`,
+      header: `Price (${currency})`,
       align: "end",
       width: manage ? "11rem" : undefined,
       essential: true,
@@ -241,14 +239,14 @@ function Loaded({ list, manage }: { list: PriceListRead; manage: boolean }) {
             ) : row.price === null ? (
               <span className="text-sm text-ink-2">No price yet</span>
             ) : (
-              <button
-                type="button"
-                aria-label={`Remove price for ${row.product_name}, ${row.unit_name}`}
-                className="rounded-sm text-sm font-medium text-carbon underline decoration-carbon-soft underline-offset-4 hover:decoration-carbon"
+              <Button
+                variant="quiet"
+                size="sm"
+                about={`${row.product_name}, ${row.unit_name}`}
                 onClick={() => setRemoving(row)}
               >
                 Remove price
-              </button>
+              </Button>
             )}
           </div>
         );
@@ -305,8 +303,12 @@ function Loaded({ list, manage }: { list: PriceListRead; manage: boolean }) {
       meta={
         <>
           {list.is_default ? <span className="font-bold text-ink">Default list · </span> : null}
-          {list.is_active ? null : <span>Switched off · </span>}
-          Prices in {list.currency}, before tax
+          {list.is_active ? null : (
+            <>
+              <InUse active={false} /> ·{" "}
+            </>
+          )}
+          Prices in {currency}, before tax
         </>
       }
       back={LIST}
@@ -338,25 +340,27 @@ function Loaded({ list, manage }: { list: PriceListRead; manage: boolean }) {
           <Form error={refused} onSubmit={submit} className="gap-0">
             {table}
             {changes.length > 0 ? (
-              <div className="sticky bottom-0 z-10 mt-4 flex flex-wrap items-center gap-3 rounded-md border border-edge bg-page px-4 py-3 shadow-float">
-                <p className="font-semibold" role="status">
-                  {changes.length === 1 ? "1 change not saved" : `${changes.length} changes not saved`}
-                </p>
-                <FormActions className="ml-auto">
-                  <Button type="submit" variant="primary" loading={save.isPending}>
-                    Save prices
-                  </Button>
-                  <Button
-                    variant="quiet"
-                    onClick={() => {
-                      setEdits(new Map());
-                      save.reset();
-                    }}
-                  >
-                    Discard changes
-                  </Button>
-                </FormActions>
-              </div>
+              <Panel className="sticky bottom-0 z-10 mt-4 shadow-float">
+                <div className="flex flex-wrap items-center gap-3">
+                  <p className="font-semibold" role="status">
+                    {changes.length === 1 ? "1 change not saved" : `${changes.length} changes not saved`}
+                  </p>
+                  <FormActions className="ml-auto">
+                    <Button type="submit" variant="primary" loading={save.isPending}>
+                      Save prices
+                    </Button>
+                    <Button
+                      variant="quiet"
+                      onClick={() => {
+                        setEdits(new Map());
+                        save.reset();
+                      }}
+                    >
+                      Discard changes
+                    </Button>
+                  </FormActions>
+                </div>
+              </Panel>
             ) : null}
           </Form>
         ) : (
@@ -439,7 +443,8 @@ function ListDetails({ list }: { list: PriceListRead }) {
             <Button type="submit" loading={update.isPending} disabled={dirty.length === 0}>
               Save changes
             </Button>
-            {list.is_default ? null : (
+            {/* A default that is switched off would refuse every sale that falls back on it. */}
+            {list.is_default || !list.is_active ? null : (
               <Button
                 loading={makeDefault.isPending}
                 onClick={() =>

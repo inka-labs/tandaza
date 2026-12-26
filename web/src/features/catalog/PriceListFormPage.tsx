@@ -3,7 +3,7 @@
 import { useForm } from "react-hook-form";
 import { useNavigate } from "react-router";
 import { useCreatePriceList } from "@/api/generated/endpoints/catalog/catalog";
-import { useCan } from "@/lib";
+import { useCan, useCompany } from "@/lib";
 import {
   Button,
   Checkbox,
@@ -30,7 +30,9 @@ export function PriceListFormPage() {
   const can = useCan();
   const navigate = useNavigate();
   const create = useCreatePriceList();
-  const form = useForm<Values>({ defaultValues: { name: "", currency: "KES", is_default: false } });
+  // A new list is in the company's own currency until the person writes another.
+  const { currency } = useCompany();
+  const form = useForm<Values>({ defaultValues: { name: "", currency, is_default: false } });
 
   if (!can("catalog.manage")) return <NoAccessPage />;
 
@@ -61,7 +63,7 @@ export function PriceListFormPage() {
             <Field label="Name" name="name" required>
               <TextInput {...form.register("name")} autoComplete="off" />
             </Field>
-            <Field label="Currency" name="currency" hint="ISO 4217 code, e.g. KES" required>
+            <Field label="Currency" name="currency" hint="The three-letter code, for example KES" required>
               <TextInput {...form.register("currency")} autoComplete="off" autoCapitalize="characters" />
             </Field>
             <Checkbox label="Make this the default list" {...form.register("is_default")} />
