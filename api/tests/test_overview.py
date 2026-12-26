@@ -47,7 +47,11 @@ def test_the_day_adds_up_and_each_role_sees_its_own(world: World, owner_engine: 
 
     attention = home["attention"]
     assert attention["payments_waiting"] == {"count": 1, "amount": "4000.00"}
-    assert attention["rejected_payments"] == [] and attention["overdue"] == {"count": 0, "amount": "0.00"}
+    assert attention["rejected_payments"] == [] and attention["overdue"] == {
+        "count": 0,
+        "amount": "0.00",
+        "after_days": 30,
+    }
 
     # The rep who made the sale sees the same day; a rep who sold nothing sees an empty one, and no van.
     assert world.rep.get("/overview")["day"]["sold"] == "5568.00"
@@ -105,7 +109,7 @@ def test_what_needs_attention(world: World, owner_engine: Engine) -> None:
         )
         connection.execute(text("ALTER TABLE orders FORCE ROW LEVEL SECURITY"))
     overdue = world.accountant.get("/overview")["attention"]["overdue"]
-    assert overdue == {"count": 1, "amount": order["total"]}
+    assert overdue == {"count": 1, "amount": order["total"], "after_days": 30}
 
     # The main store received 240 packets and 120 went out to the van this week, about 17 a day.
     # With 12 left it is below a day's outflow.

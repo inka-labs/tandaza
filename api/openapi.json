@@ -102,13 +102,13 @@
           "overdue": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CountAmount"
+                "$ref": "#/components/schemas/Overdue"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Customers with an order unpaid for more than 30 days"
+            "description": "Customers with an order unpaid for more than `after_days` days, and what is owed on them"
           },
           "payments_waiting": {
             "anyOf": [
@@ -163,6 +163,11 @@
             "title": "Offset",
             "type": "integer"
           },
+          "overdue_after_days": {
+            "description": "An unpaid order counts as overdue once it is older than this",
+            "title": "Overdue After Days",
+            "type": "integer"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -176,7 +181,8 @@
           "total",
           "limit",
           "offset",
-          "totals"
+          "totals",
+          "overdue_after_days"
         ],
         "title": "BalancePage",
         "type": "object"
@@ -420,6 +426,16 @@
                 "type": "null"
               }
             ]
+          },
+          "standing": {
+            "description": "What the balance means: owes, paid_ahead or nothing_owed",
+            "enum": [
+              "owes",
+              "paid_ahead",
+              "nothing_owed"
+            ],
+            "title": "Standing",
+            "type": "string"
           }
         },
         "required": [
@@ -428,6 +444,7 @@
           "name",
           "route",
           "balance",
+          "standing",
           "oldest_unpaid_at",
           "overdue"
         ],
@@ -1173,6 +1190,11 @@
             "title": "Offset",
             "type": "integer"
           },
+          "overdue_after_days": {
+            "description": "An unpaid order counts as overdue once it is older than this",
+            "title": "Overdue After Days",
+            "type": "integer"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -1186,7 +1208,8 @@
           "total",
           "limit",
           "offset",
-          "totals"
+          "totals",
+          "overdue_after_days"
         ],
         "title": "InvoicePage",
         "type": "object"
@@ -2195,6 +2218,30 @@
           "outstanding"
         ],
         "title": "OrderTotals",
+        "type": "object"
+      },
+      "Overdue": {
+        "properties": {
+          "after_days": {
+            "description": "An unpaid order counts as overdue once it is older than this",
+            "title": "After Days",
+            "type": "integer"
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "amount",
+          "after_days"
+        ],
+        "title": "Overdue",
         "type": "object"
       },
       "Overview": {
@@ -3745,6 +3792,11 @@
             "title": "Id",
             "type": "string"
           },
+          "is_base": {
+            "description": "The pack stock is counted in (it holds exactly 1). Every product has one; its size never changes and it cannot be removed.",
+            "title": "Is Base",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -3759,6 +3811,7 @@
           "id",
           "name",
           "factor",
+          "is_base",
           "sold"
         ],
         "title": "ProductUnitRead",
@@ -4227,6 +4280,18 @@
             "title": "Id",
             "type": "string"
           },
+          "locked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the signed-in person cannot change this role, as a sentence to show them; null when nothing about the role itself stops them",
+            "title": "Locked"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -4249,6 +4314,7 @@
           "name",
           "permissions",
           "assignable",
+          "locked",
           "users"
         ],
         "title": "RoleRead",
@@ -4570,6 +4636,16 @@
             "title": "Offset",
             "type": "integer"
           },
+          "standing": {
+            "description": "What the balance now means: owes, paid_ahead or nothing_owed",
+            "enum": [
+              "owes",
+              "paid_ahead",
+              "nothing_owed"
+            ],
+            "title": "Standing",
+            "type": "string"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -4581,7 +4657,8 @@
           "limit",
           "offset",
           "customer",
-          "balance"
+          "balance",
+          "standing"
         ],
         "title": "Statement",
         "type": "object"
@@ -4755,6 +4832,22 @@
         "additionalProperties": false,
         "description": "Stock recorded by hand: an opening count, goods received, or a correction.",
         "properties": {
+          "direction": {
+            "anyOf": [
+              {
+                "enum": [
+                  "in",
+                  "out"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the quantity is put in or taken out, for a client that asks the two separately: send the quantity without a sign and say which here. Leave it out to say the same with the quantity's own sign.",
+            "title": "Direction"
+          },
           "entry_type": {
             "enum": [
               "opening",

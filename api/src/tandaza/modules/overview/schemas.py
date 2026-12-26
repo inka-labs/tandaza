@@ -69,6 +69,10 @@ class CountAmount(ReadSchema):
     amount: MoneyOut
 
 
+class Overdue(CountAmount):
+    after_days: int = Field(description="An unpaid order counts as overdue once it is older than this")
+
+
 class RejectedPayment(ReadSchema):
     id: UUID
     number: str
@@ -93,7 +97,9 @@ class Attention(ReadSchema):
         description="Rejected in the last 7 days, newest first"
     )
     payments_waiting: CountAmount | None = Field(description="Collected but not yet confirmed by accounts")
-    overdue: CountAmount | None = Field(description="Customers with an order unpaid for more than 30 days")
+    overdue: Overdue | None = Field(
+        description="Customers with an order unpaid for more than `after_days` days, and what is owed on them"
+    )
     low_stock: list[LowStock] | None = Field(description="Products in a store below one day's outflow")
 
 

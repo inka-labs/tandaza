@@ -137,7 +137,10 @@ def _plain_message(error: dict[str, Any]) -> str:
         case "bool_parsing" | "bool_type":
             return "Must be true or false."
         case "uuid_parsing" | "uuid_type":
-            return "This is not a valid id."
+            # An empty id in a form is a choice that was not made, and is said the way any other
+            # missing value is. Anywhere else it is an id that could not be one.
+            blank = error.get("input") in ("", None) and tuple(error["loc"])[:1] == ("body",)
+            return "This is required." if blank else "This is not a valid id."
         case "enum" | "literal_error":
             return f"Must be one of: {ctx.get('expected')}."
         case "too_short":
@@ -256,7 +259,13 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
-        return _respond(422, _validation_body(exc.errors()))
+        errors = list(exc.errors())
+        # Every part of an address after the collection is a record's id. One that could not be an id
+        # names nothing, so the answer is the one an unknown id gets: a client has a single case to
+        # handle for a link that leads nowhere, whether it was mistyped, cut off or out of date.
+        if any(tuple(error["loc"])[:1] == ("path",) for error in errors):
+            return _respond(404, ErrorResponse(code="not_found", detail="Nothing was found at this address."))
+        return _respond(422, _validation_body(errors))
 
     @app.exception_handler(IntegrityError)
     async def integrity_error(_: Request, exc: IntegrityError) -> JSONResponse:

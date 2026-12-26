@@ -7,6 +7,7 @@
  */
 import type { CustomerRef } from './customerRef';
 import type { StatementLineRead } from './statementLineRead';
+import type { StatementStanding } from './statementStanding';
 
 export interface Statement {
   /** The customer's balance now */
@@ -15,5 +16,7 @@ export interface Statement {
   items: StatementLineRead[];
   limit: number;
   offset: number;
+  /** What the balance now means: owes, paid_ahead or nothing_owed */
+  standing: StatementStanding;
   total: number;
 }

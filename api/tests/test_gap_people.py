@@ -265,7 +265,7 @@ def test_read_role(company: Company, make_company: Callable[[str], Company]) -> 
     other = make_company("beta")
     foreign = role_id(other.sign_in(), "Sales Rep")
     assert admin.refused("GET", f"/roles/{foreign}", status=404)["code"] == "not_found"
-    admin.refused("GET", "/roles/not-an-id", status=422)
+    assert admin.refused("GET", "/roles/not-an-id", status=404)["code"] == "not_found"
     assert rep.get("/auth/me")["role"]["name"] == "Sales Rep"
 
 

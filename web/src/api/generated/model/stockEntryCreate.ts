@@ -5,12 +5,15 @@
  * Sign in with `POST /api/v1/auth/login` and send the token as `Authorization: Bearer <token>`. Every other route works inside the signed-in user's company only. Money and quantities are decimal strings, in requests and in responses. Every error has the body {code, detail, fields}.
  * OpenAPI spec version: 0.1.0
  */
+import type { StockEntryCreateDirection } from './stockEntryCreateDirection';
 import type { StockEntryCreateEntryType } from './stockEntryCreateEntryType';
 
 /**
  * Stock recorded by hand: an opening count, goods received, or a correction.
  */
 export interface StockEntryCreate {
+  /** Whether the quantity is put in or taken out, for a client that asks the two separately: send the quantity without a sign and say which here. Leave it out to say the same with the quantity's own sign. */
+  direction?: StockEntryCreateDirection;
   entry_type: StockEntryCreateEntryType;
   /** Supply your own id to make a retry safe. */
   id?: string | null;

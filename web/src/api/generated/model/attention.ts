@@ -7,13 +7,14 @@
  */
 import type { CountAmount } from './countAmount';
 import type { LowStock } from './lowStock';
+import type { Overdue } from './overdue';
 import type { RejectedPayment } from './rejectedPayment';
 
 export interface Attention {
   /** Products in a store below one day's outflow */
   low_stock: LowStock[] | null;
-  /** Customers with an order unpaid for more than 30 days */
-  overdue: CountAmount | null;
+  /** Customers with an order unpaid for more than `after_days` days, and what is owed on them */
+  overdue: Overdue | null;
   /** Collected but not yet confirmed by accounts */
   payments_waiting: CountAmount | null;
   /** Rejected in the last 7 days, newest first */

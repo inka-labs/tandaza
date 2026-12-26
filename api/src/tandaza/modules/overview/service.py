@@ -297,7 +297,7 @@ def attention(session: Session, user: User) -> s.Attention:
         ).one()
         waiting = s.CountAmount(count=count, amount=amount)
 
-    overdue: s.CountAmount | None = None
+    overdue: s.Overdue | None = None
     if user.can(P.BALANCES_VIEW):
         paid = (
             select(PaymentAllocation.order_id, func.sum(PaymentAllocation.amount).label("paid"))
@@ -317,7 +317,7 @@ def attention(session: Session, user: User) -> s.Attention:
         count, amount = session.execute(
             select(func.count(), func.coalesce(func.sum(per_customer.c.owed), 0)).select_from(per_customer)
         ).one()
-        overdue = s.CountAmount(count=count, amount=amount)
+        overdue = s.Overdue(count=count, amount=amount, after_days=OVERDUE_AFTER_DAYS)
 
     low_stock: list[s.LowStock] | None = None
     if user.can(P.INVENTORY_VIEW):

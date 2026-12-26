@@ -61,6 +61,10 @@ class ProductUnitRead(ReadSchema):
     id: UUID
     name: str
     factor: QuantityOut
+    is_base: bool = Field(
+        description="The pack stock is counted in (it holds exactly 1). Every product has one; its "
+        "size never changes and it cannot be removed."
+    )
     sold: bool = Field(
         description="True once any order has used this pack. From then on its size cannot change and "
         "it cannot be removed; it can still be renamed, and left without a price to stop selling it."

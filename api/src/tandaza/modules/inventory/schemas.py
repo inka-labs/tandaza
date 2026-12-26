@@ -1,8 +1,10 @@
 from datetime import datetime
+from decimal import Decimal
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import Field, ValidationInfo, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 
 from tandaza.core.schemas import (
     Code,
@@ -86,15 +88,31 @@ class StockEntryCreate(Schema):
     product_unit_id: UUID | None = Field(
         default=None, description="The pack the quantity is counted in. Omit for the base unit."
     )
+    direction: Literal["in", "out"] | None = Field(
+        default=None,
+        description="Whether the quantity is put in or taken out, for a client that asks the two "
+        "separately: send the quantity without a sign and say which here. Leave it out to say the "
+        "same with the quantity's own sign.",
+    )
     quantity: SignedQuantity = Field(description="Positive adds stock. Only an adjustment may be negative.")
     entry_type: Literal[StockEntryType.OPENING, StockEntryType.RECEIPT, StockEntryType.ADJUSTMENT]
     note: Note | None = None
     occurred_at: HappenedAt | None = None
 
+    @field_validator("quantity")
+    @classmethod
+    def one_way_to_say_out(cls, quantity: Decimal, info: ValidationInfo) -> Decimal:
+        # `direction` is declared above `quantity`, so it has been read by now.
+        if info.data.get("direction") is not None and quantity < 0:
+            raise PydanticCustomError("signed_with_direction", "Write the quantity without a minus sign.")
+        return quantity
+
     @model_validator(mode="after")
     def sign_matches_type(self) -> Self:
         if self.quantity == 0:
             raise ValueError("quantity cannot be zero")
+        if self.direction == "out":
+            self.quantity = -self.quantity
         if self.quantity < 0 and self.entry_type != StockEntryType.ADJUSTMENT:
             raise ValueError("only an adjustment can remove stock")
         return self

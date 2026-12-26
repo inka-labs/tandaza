@@ -20,6 +20,7 @@ from tandaza.core.db import set_tenant
 from tandaza.core.deps import CurrentUser, RawSession, TenantSession, require
 from tandaza.core.errors import (
     ConflictError,
+    DomainError,
     ErrorResponse,
     ForbiddenError,
     UnauthorizedError,
@@ -176,19 +177,42 @@ def _role_counts(session: TenantSession, role_ids: list[UUID]) -> dict[UUID, int
     return {role_id: count for role_id, count in rows}
 
 
-def _roles_out(session: TenantSession, actor: User, roles: list[Role]) -> list[RoleRead]:
-    """Roles as the signed-in person sees them: whether they may give each, and how many hold it."""
-    counts = _role_counts(session, [r.id for r in roles])
-    return [
-        RoleRead(
-            id=r.id,
-            name=r.name,
-            permissions=[Permission(p) for p in r.permissions],
-            assignable=actor.holds_everything_in(r),
-            users=counts.get(r.id, 0),
+def _role_lock(actor: User, role: Role) -> DomainError | None:
+    """Why `actor` may not change `role`, or None when nothing about the role stops them.
+
+    The rule is written once, here: `update_role` raises what this returns, and every role that is
+    read carries the same sentence in `locked`, so a screen can say it before anyone tries."""
+    if role.name == ADMIN_ROLE:
+        return UnprocessableError(
+            f"The {ADMIN_ROLE} role always has every permission and cannot be edited.", code="fixed_role"
         )
-        for r in roles
-    ]
+    if role.id == actor.role_id:
+        return ForbiddenError("You cannot change your own role.", code="own_role")
+    if not actor.holds_everything_in(role):
+        return ForbiddenError(
+            "You cannot change a role that allows more than your own.", code="role_above_own"
+        )
+    return None
+
+
+def _roles_out(session: TenantSession, actor: User, roles: list[Role]) -> list[RoleRead]:
+    """Roles as the signed-in person sees them: whether they may give or change each, and how many
+    hold it."""
+    counts = _role_counts(session, [r.id for r in roles])
+    out = []
+    for r in roles:
+        lock = _role_lock(actor, r)
+        out.append(
+            RoleRead(
+                id=r.id,
+                name=r.name,
+                permissions=[Permission(p) for p in r.permissions],
+                assignable=actor.holds_everything_in(r),
+                locked=lock.detail if lock else None,
+                users=counts.get(r.id, 0),
+            )
+        )
+    return out
 
 
 def _user_out(actor: User, user: User) -> UserRead:
@@ -450,16 +474,8 @@ def create_role(payload: RoleCreate, session: TenantSession, actor: CurrentUser)
 )
 def update_role(role_id: UUID, payload: RoleUpdate, session: TenantSession, actor: CurrentUser) -> Any:
     role = get_or_404(session, Role, role_id)
-    if role.name == ADMIN_ROLE:
-        raise UnprocessableError(
-            f"The {ADMIN_ROLE} role always has every permission and cannot be edited.", code="fixed_role"
-        )
-    if role.id == actor.role_id:
-        raise ForbiddenError("You cannot change your own role.", code="own_role")
-    if not actor.holds_everything_in(role):
-        raise ForbiddenError(
-            "You cannot change a role that allows more than your own.", code="role_above_own"
-        )
+    if (lock := _role_lock(actor, role)) is not None:
+        raise lock
     changes = payload.model_dump(exclude_unset=True)
     reject_nulls(Role, changes)
     if "name" in changes:

@@ -12,6 +12,8 @@ export interface InvoicePage {
   items: OpenInvoiceRead[];
   limit: number;
   offset: number;
+  /** An unpaid order counts as overdue once it is older than this */
+  overdue_after_days: number;
   total: number;
   totals: InvoiceTotals;
 }

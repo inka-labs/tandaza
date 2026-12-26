@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -268,6 +269,7 @@ def list_balances(
         s.CustomerBalanceRead(
             **{k: v for k, v in row.items() if k not in ("route_id", "route_name")},
             route=RouteRef(id=row["route_id"], name=row["route_name"]) if row["route_id"] else None,
+            standing=s.standing_of(row["balance"]),
         )
         for row in rows
     ]
@@ -277,6 +279,7 @@ def list_balances(
         limit=limit,
         offset=offset,
         totals=s.BalanceTotals(customers=total, balance=sums[0], overdue=sums[1]),
+        overdue_after_days=service.OVERDUE_AFTER_DAYS,
     )
 
 
@@ -342,6 +345,7 @@ def list_open_invoices(
         limit=limit,
         offset=offset,
         totals=s.InvoiceTotals(invoices=total, outstanding=sums[0]),
+        overdue_after_days=service.OVERDUE_AFTER_DAYS,
     )
 
 
@@ -390,7 +394,7 @@ def customer_statement(
     rows = session.execute(stmt.limit(limit).offset(offset)).mappings().all()
     now = session.scalar(
         select(func.coalesce(func.sum(AccountEntry.amount), 0)).where(AccountEntry.customer_id == customer_id)
-    )
+    ) or Decimal(0)
     return s.Statement(
         items=[s.StatementLineRead.model_validate(dict(r)) for r in rows],
         total=total,
@@ -398,4 +402,5 @@ def customer_statement(
         offset=offset,
         customer=CustomerRef.model_validate(customer),
         balance=now,
+        standing=s.standing_of(now),
     )

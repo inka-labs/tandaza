@@ -128,7 +128,7 @@ def test_absurd_parameters_are_refused_not_crashed_on(world: World) -> None:
         admin.refused("GET", path, date_from="0001-01-01")
         admin.refused("GET", path, date_from="yesterday")
     admin.refused("GET", "/inventory/movement", date_from="2020-01-01", date_to="9999-12-31")
-    admin.refused("GET", "/customers/not-a-uuid")
+    admin.refused("GET", "/customers/not-a-uuid", status=404)
     admin.refused("GET", "/overview", day="9999-12-31")
 
 

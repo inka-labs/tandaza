@@ -53,6 +53,11 @@ class ProductUnit(IdMixin, TenantMixin, Base):
         # Set just below the class; declared here only so the type checker knows it.
         sold: Mapped[bool]
 
+    @property
+    def is_base(self) -> bool:
+        """The pack stock is counted in: the one that holds exactly one."""
+        return self.factor == 1
+
 
 # Whether any order has ever used the pack, read with the pack itself so that no caller can forget to
 # ask. Once sold, a pack's size cannot change and it cannot be removed. The order lines' table is named

@@ -12,6 +12,8 @@ export interface BalancePage {
   items: CustomerBalanceRead[];
   limit: number;
   offset: number;
+  /** An unpaid order counts as overdue once it is older than this */
+  overdue_after_days: number;
   total: number;
   totals: BalanceTotals;
 }

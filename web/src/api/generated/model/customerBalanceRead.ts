@@ -5,6 +5,7 @@
  * Sign in with `POST /api/v1/auth/login` and send the token as `Authorization: Bearer <token>`. Every other route works inside the signed-in user's company only. Money and quantities are decimal strings, in requests and in responses. Every error has the body {code, detail, fields}.
  * OpenAPI spec version: 0.1.0
  */
+import type { CustomerBalanceReadStanding } from './customerBalanceReadStanding';
 import type { RouteRef } from './routeRef';
 
 export interface CustomerBalanceRead {
@@ -18,4 +19,6 @@ export interface CustomerBalanceRead {
   /** Still unpaid on confirmed orders made over 30 days ago */
   overdue: string;
   route: RouteRef | null;
+  /** What the balance means: owes, paid_ahead or nothing_owed */
+  standing: CustomerBalanceReadStanding;
 }

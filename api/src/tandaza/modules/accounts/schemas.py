@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -103,12 +103,23 @@ class PaymentPage(Page[PaymentRead]):
     totals: PaymentTotals
 
 
+# How a balance stands, in a word. It is said here so that no screen has to compare money with zero.
+Standing = Literal["owes", "paid_ahead", "nothing_owed"]
+
+
+def standing_of(balance: Decimal) -> Standing:
+    if balance > 0:
+        return "owes"
+    return "paid_ahead" if balance < 0 else "nothing_owed"
+
+
 class CustomerBalanceRead(ReadSchema):
     customer_id: UUID
     code: str
     name: str
     route: RouteRef | None
     balance: MoneyOut = Field(description="Positive: the customer owes. Negative: they have paid ahead.")
+    standing: Standing = Field(description="What the balance means: owes, paid_ahead or nothing_owed")
     oldest_unpaid_at: datetime | None = Field(
         description="When the oldest confirmed order that is not fully paid was made"
     )
@@ -123,6 +134,9 @@ class BalanceTotals(ReadSchema):
 
 class BalancePage(Page[CustomerBalanceRead]):
     totals: BalanceTotals
+    overdue_after_days: int = Field(
+        description="An unpaid order counts as overdue once it is older than this"
+    )
 
 
 class OpenInvoiceRead(ReadSchema):
@@ -145,6 +159,9 @@ class InvoiceTotals(ReadSchema):
 
 class InvoicePage(Page[OpenInvoiceRead]):
     totals: InvoiceTotals
+    overdue_after_days: int = Field(
+        description="An unpaid order counts as overdue once it is older than this"
+    )
 
 
 class StatementLineRead(ReadSchema):
@@ -161,3 +178,4 @@ class StatementLineRead(ReadSchema):
 class Statement(Page[StatementLineRead]):
     customer: CustomerRef
     balance: MoneyOut = Field(description="The customer's balance now")
+    standing: Standing = Field(description="What the balance now means: owes, paid_ahead or nothing_owed")

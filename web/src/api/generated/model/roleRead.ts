@@ -11,6 +11,8 @@ export interface RoleRead {
   /** The signed-in person's role holds everything in this one, so they may give it */
   assignable: boolean;
   id: string;
+  /** Why the signed-in person cannot change this role, as a sentence to show them; null when nothing about the role itself stops them */
+  locked: string | null;
   name: string;
   permissions: Permission[];
   /** How many users hold this role, active or not */

@@ -82,6 +82,10 @@ class RoleRead(ReadSchema):
     assignable: bool = Field(
         description="The signed-in person's role holds everything in this one, so they may give it"
     )
+    locked: str | None = Field(
+        description="Why the signed-in person cannot change this role, as a sentence to show them; "
+        "null when nothing about the role itself stops them"
+    )
     users: int = Field(description="How many users hold this role, active or not")
 
 
