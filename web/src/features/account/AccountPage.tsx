@@ -4,7 +4,7 @@
 import { useForm } from "react-hook-form";
 import { useChangePassword, useUpdateMe } from "@/api/generated/endpoints/auth/auth";
 import { useListPermissions } from "@/api/generated/endpoints/roles/roles";
-import { only, orNull, useSession, useSessionContext } from "@/lib";
+import { groupPermissions, only, orNull, useSession, useSessionContext } from "@/lib";
 import {
   Button,
   Fact,
@@ -21,7 +21,6 @@ import {
   Skeleton,
   TextInput,
 } from "@/ui";
-import { groupPermissions } from "./words";
 
 interface DetailsValues {
   full_name: string;
