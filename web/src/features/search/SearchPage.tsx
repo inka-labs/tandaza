@@ -2,8 +2,8 @@
 // kinds the role may see, each with a link to the full list filtered the same way. The page changes
 // nothing, so it has no actions of its own.
 
-import { type ReactNode, useEffect, useRef } from "react";
-import { Link, useSearchParams } from "react-router";
+import type { ReactNode } from "react";
+import { useSearchParams } from "react-router";
 import { useListProducts } from "@/api/generated/endpoints/catalog/catalog";
 import { useListCustomers } from "@/api/generated/endpoints/customers/customers";
 import { useListOrders } from "@/api/generated/endpoints/orders/orders";
@@ -21,11 +21,12 @@ import {
   Panel,
   Problem,
   SearchBox,
-  Serial,
+  SerialLink,
   Stamp,
+  TextLink,
   When,
 } from "@/ui";
-import { KINDS, type Kind, listAddress, MAX_QUERY, PANEL_ROWS } from "./words";
+import { KINDS, type Kind, listAddress, PANEL_ROWS } from "./words";
 
 /** What a panel needs of its call; every list hook answers with this much. */
 interface Result<Row> {
@@ -36,9 +37,6 @@ interface Result<Row> {
   error: unknown;
   refetch: () => unknown;
 }
-
-const LINK =
-  "font-semibold text-carbon underline decoration-carbon-soft underline-offset-4 hover:decoration-carbon";
 
 export function SearchPage() {
   const can = useCan();
@@ -53,6 +51,10 @@ export function SearchPage() {
   };
   const searchable = allowed.orders || allowed.customers || allowed.products;
   const asking = q !== "";
+  // The field names only the kinds this role may look through.
+  const kinds = (Object.keys(KINDS) as Kind[]).filter((kind) => allowed[kind]);
+  const fieldLabel = `Search ${kinds.map((kind) => KINDS[kind].noun).join(", ")}`;
+  const fieldHint = kinds.length === 1 && allowed.products ? "Name or SKU" : "Number, name, code or phone";
 
   // One call a kind, made together, and only for a kind the role may see and only with something to find.
   const ask = { q, limit: PANEL_ROWS, offset: 0 };
@@ -61,14 +63,6 @@ export function SearchPage() {
   const products = useListProducts(ask, { query: { enabled: asking && allowed.products } });
 
   // The field names its text in the address, so Back returns to the search before this one.
-  const field = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const input = field.current?.querySelector("input");
-    if (!input) return;
-    input.maxLength = MAX_QUERY;
-    if (!asking) input.focus();
-  }, [asking]);
-
   function search(text: string) {
     setParams(text ? { q: text } : {});
   }
@@ -95,9 +89,7 @@ export function SearchPage() {
   } else if (!asking) {
     body = (
       <Panel>
-        <Empty title="Search Tandaza">
-          Type an order number, a customer's name, code or phone, or a product's name or SKU.
-        </Empty>
+        <Empty title="Search Tandaza">{invitation(allowed)}</Empty>
       </Panel>
     );
   } else if (refused) {
@@ -120,11 +112,7 @@ export function SearchPage() {
         id: "number",
         header: "No.",
         essential: true,
-        cell: (order) => (
-          <Link to={`/orders/${order.id}`} className={LINK}>
-            <Serial>{order.number}</Serial>
-          </Link>
-        ),
+        cell: (order) => <SerialLink to={`/orders/${order.id}`}>{order.number}</SerialLink>,
       },
       {
         id: "customer",
@@ -132,8 +120,12 @@ export function SearchPage() {
         fill: true,
         under: "number",
         cell: (order) => (
-          <span className="block whitespace-normal">
-            {order.customer.name}
+          <span className="block">
+            {allowed.customers ? (
+              <TextLink to={`/customers/${order.customer.id}`}>{order.customer.name}</TextLink>
+            ) : (
+              order.customer.name
+            )}
             <span className="num block text-sm text-ink-2">{order.customer.code}</span>
           </span>
         ),
@@ -165,10 +157,8 @@ export function SearchPage() {
         essential: true,
         fill: true,
         cell: (customer) => (
-          <span className="block whitespace-normal">
-            <Link to={`/customers/${customer.id}`} className={LINK}>
-              {customer.name}
-            </Link>
+          <span className="block">
+            <TextLink to={`/customers/${customer.id}`}>{customer.name}</TextLink>
             <Off active={customer.is_active} />
           </span>
         ),
@@ -194,10 +184,8 @@ export function SearchPage() {
         essential: true,
         fill: true,
         cell: (product) => (
-          <span className="block whitespace-normal">
-            <Link to={`/catalog/products/${product.id}`} className={LINK}>
-              {product.name}
-            </Link>
+          <span className="block">
+            <TextLink to={`/catalog/products/${product.id}`}>{product.name}</TextLink>
             <Off active={product.is_active} />
           </span>
         ),
@@ -249,14 +237,7 @@ export function SearchPage() {
     <Page title={asking ? `Results for "${q}"` : "Search"}>
       <div className="flex flex-col gap-6">
         {searchable ? (
-          <div ref={field}>
-            <SearchBox
-              value={q}
-              onChange={search}
-              label="Search orders, customers, products"
-              placeholder="Number, name, code or phone"
-            />
-          </div>
+          <SearchBox value={q} onChange={search} label={fieldLabel} placeholder={fieldHint} focusOnOpen />
         ) : null}
         {body}
       </div>
@@ -287,6 +268,7 @@ function ResultPanel<Row>({ kind, q, result, columns, rowKey }: ResultPanelProps
         columns={columns}
         rows={rows}
         rowKey={rowKey}
+        loadingRows={3}
         loading={result.isFetching && result.isPending}
         error={result.error}
         onRetry={refusedForRole ? undefined : () => void result.refetch()}
@@ -294,9 +276,9 @@ function ResultPanel<Row>({ kind, q, result, columns, rowKey }: ResultPanelProps
       />
       {rows && total > 0 ? (
         <div className="border-t border-rule px-4 py-3 text-sm">
-          <Link to={listAddress(kind, q)} className={LINK}>
+          <TextLink to={listAddress(kind, q)}>
             {total > rows.length ? `See all ${total} ${noun}` : `Open in ${title}`}
-          </Link>
+          </TextLink>
         </div>
       ) : null}
     </Panel>
@@ -310,4 +292,15 @@ function Off({ active }: { active: boolean }) {
       <InUse active={false} />
     </span>
   );
+}
+
+/** What can be typed, for the kinds the role may look through. */
+function invitation(allowed: Record<Kind, boolean>): string {
+  const parts = [
+    allowed.orders ? "an order number" : null,
+    allowed.customers ? "a customer's name, code or phone" : null,
+    allowed.products ? "a product's name or SKU" : null,
+  ].filter((one) => one !== null);
+  const last = parts.pop();
+  return `Type ${parts.length > 0 ? `${parts.join(", ")}, or ` : ""}${last}.`;
 }

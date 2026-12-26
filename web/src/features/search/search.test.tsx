@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { CustomerRead, OrderSummary, ProductRead } from "@/api/generated/model";
@@ -31,8 +31,8 @@ const tea = {
   is_active: true,
   category: { id: ID(5), name: "Tea" },
   units: [
-    { id: ID(6), name: "Packet", factor: "1" },
-    { id: ID(7), name: "Carton", factor: "24" },
+    { id: ID(7), name: "Carton", factor: "24", is_base: false },
+    { id: ID(6), name: "Packet", factor: "1", is_base: true },
   ],
 } as ProductRead;
 const order = (status: string, n = 98) =>
@@ -63,7 +63,7 @@ describe("the search page", () => {
       [PRODUCTS]: () => page([tea]),
     });
     open("/search?q=%20baraka%20", ALL);
-    await screen.findByRole("link", { name: "Baraka Supermarket Buruburu" });
+    await screen.findByRole("link", { name: "SO-000098" });
     for (const route of [ORDERS, CUSTOMERS, PRODUCTS]) {
       expect(Object.fromEntries(api.to(route)[0]?.url.searchParams ?? [])).toEqual({
         q: "baraka",
@@ -109,7 +109,22 @@ describe("the search page", () => {
       "href",
       `/catalog/products/${ID(4)}`,
     );
-    expect(within(products).getByText("Packet, Carton")).toBeInTheDocument();
+    expect(within(products).getByText("Carton, Packet")).toBeInTheDocument();
+    // Every name and footer link is the shared link: set heavy, in carbon, underlined.
+    for (const link of [
+      within(customers).getByRole("link", { name: "Baraka Cafe Ruiru" }),
+      within(products).getByRole("link", { name: "Highland Black Tea 100g" }),
+      within(orders).getAllByRole("link", { name: "Baraka Supermarket Buruburu" })[0],
+    ])
+      expect(link).toHaveClass("font-semibold", "text-carbon", "underline", "rounded-sm");
+  });
+
+  it("gives the keyboard to the search box as the page opens, and keeps it there", async () => {
+    mockApi({ [ORDERS]: () => page([]), [CUSTOMERS]: () => page([]), [PRODUCTS]: () => page([]) });
+    open("/search", ALL);
+    const box = await screen.findByRole("searchbox");
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(screen.getByRole("heading", { level: 1 })).not.toHaveFocus();
   });
 
   it("links to the full list with the API's count, or just opens it when everything is shown", async () => {
@@ -121,12 +136,14 @@ describe("the search page", () => {
     open("/search?q=bara%26ka", ALL);
     const all = await screen.findByRole("link", { name: "See all 104 orders" });
     expect(all).toHaveAttribute("href", "/orders?q=bara%26ka");
+    // The lists open on the records in use; the search counted the switched-off ones too.
     expect(screen.getByRole("link", { name: "Open in Customers" })).toHaveAttribute(
       "href",
-      "/customers?q=bara%26ka",
+      "/customers?q=bara%26ka&state=all",
     );
     // A panel with nothing says so, and has no way on.
     expect(await screen.findByText('No products match "bara&ka"')).toBeInTheDocument();
+    expect(all).toHaveAttribute("href", "/orders?q=bara%26ka");
     expect(screen.queryByRole("link", { name: /Products$/ })).not.toBeInTheDocument();
   });
 
@@ -158,7 +175,10 @@ describe("the search page", () => {
     const api = mockApi({});
     const first = open("/search", ALL);
     expect(await screen.findByText("Search Tandaza")).toBeInTheDocument();
-    expect(screen.getByRole("searchbox", { name: "Search orders, customers, products" })).toHaveFocus();
+    // The box takes the keyboard when the page opens: it is the page's whole purpose.
+    await waitFor(() =>
+      expect(screen.getByRole("searchbox", { name: "Search orders, customers, products" })).toHaveFocus(),
+    );
     first.unmount();
     open("/search?q=%20%20", ALL);
     expect(await screen.findByText("Search Tandaza")).toBeInTheDocument();
@@ -227,7 +247,7 @@ describe("the search page", () => {
     const { router } = open("/search?q=tea", ["catalog.view"]);
     await screen.findByRole("link", { name: "Highland Black Tea 100g" });
 
-    const box = screen.getByRole("searchbox", { name: "Search orders, customers, products" });
+    const box = screen.getByRole("searchbox", { name: "Search products" });
     expect(box).toHaveValue("tea");
     expect(box).toHaveAttribute("maxlength", "100");
     await userEvent.clear(box);
@@ -237,5 +257,84 @@ describe("the search page", () => {
 
     await router.navigate(-1);
     expect(await screen.findByRole("heading", { name: 'Results for "tea"' })).toBeInTheDocument();
+  });
+
+  it("marks a switched-off product in words, as it does a customer", async () => {
+    mockApi({
+      [PRODUCTS]: () =>
+        page([
+          { ...tea, is_active: false },
+          { ...tea, id: ID(40), name: "Kenya Tea 50g" },
+        ]),
+    });
+    open("/search?q=tea", ["catalog.view"]);
+    await screen.findByRole("link", { name: "Kenya Tea 50g" });
+    const products = screen.getByRole("table", { name: 'Products matching "tea"' });
+    expect(within(products).getAllByText("Switched off")).toHaveLength(1);
+  });
+
+  it("opens the lists of customers and products with the switched-off ones too, so the counts agree", async () => {
+    mockApi({
+      [ORDERS]: () => page([order("confirmed")], 9),
+      [CUSTOMERS]: () => page([baraka], 8),
+      [PRODUCTS]: () => page([tea], 7),
+    });
+    open("/search?q=baraka", ALL);
+    expect(await screen.findByRole("link", { name: "See all 9 orders" })).toHaveAttribute(
+      "href",
+      "/orders?q=baraka",
+    );
+    expect(screen.getByRole("link", { name: "See all 8 customers" })).toHaveAttribute(
+      "href",
+      "/customers?q=baraka&state=all",
+    );
+    expect(screen.getByRole("link", { name: "See all 7 products" })).toHaveAttribute(
+      "href",
+      "/catalog/products?q=baraka&state=all",
+    );
+  });
+
+  it("links an order's customer only for a role that may open customers", async () => {
+    mockApi({ [ORDERS]: () => page([order("confirmed")]), [CUSTOMERS]: () => page([]) });
+    const first = open("/search?q=baraka", ["orders.view", "customers.view"]);
+    await screen.findByRole("link", { name: "SO-000098" });
+    const orders = screen.getByRole("table", { name: 'Orders matching "baraka"' });
+    expect(within(orders).getAllByRole("link", { name: "Baraka Supermarket Buruburu" })[0]).toHaveAttribute(
+      "href",
+      `/customers/${ID(1)}`,
+    );
+    first.unmount();
+    mockApi({ [ORDERS]: () => page([order("confirmed")]) });
+    open("/search?q=baraka", ["orders.view"]);
+    await screen.findByRole("link", { name: "SO-000098" });
+    const plain = screen.getByRole("table", { name: 'Orders matching "baraka"' });
+    expect(
+      within(plain).queryByRole("link", { name: "Baraka Supermarket Buruburu" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("names only the kinds the role may see in its field and its invitation", async () => {
+    mockApi({});
+    open("/search", ["catalog.view"]);
+    expect(await screen.findByRole("searchbox", { name: "Search products" })).toHaveAttribute(
+      "placeholder",
+      "Name or SKU",
+    );
+    expect(screen.getByText("Type a product's name or SKU.")).toBeInTheDocument();
+    expect(screen.queryByText(/order|customer/i, { selector: "p" })).not.toBeInTheDocument();
+  });
+
+  it("shows three rows of the table's shape while a panel loads", async () => {
+    mockApi({ [PRODUCTS]: () => new Promise(() => {}) });
+    open("/search?q=tea", ["catalog.view"]);
+    const products = await screen.findByRole("table", { name: 'Products matching "tea"' });
+    expect(within(products).getAllByRole("row")).toHaveLength(1 + 3);
+  });
+
+  it("sets nothing by hand on the field: the length limit comes from the search box", async () => {
+    mockApi({});
+    open("/search", ALL);
+    const box = await screen.findByRole("searchbox", { name: "Search orders, customers, products" });
+    expect(box).toHaveAttribute("maxlength", "100");
   });
 });

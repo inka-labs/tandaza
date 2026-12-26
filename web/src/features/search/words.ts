@@ -1,6 +1,3 @@
-/** The longest text the API takes in a search; the field stops typing here. */
-export const MAX_QUERY = 100;
-
 /** How many rows each panel shows. The footer link leads to the full, paged list. */
 export const PANEL_ROWS = 5;
 
@@ -15,5 +12,7 @@ export type Kind = keyof typeof KINDS;
 
 /** The list a panel's footer link opens, filtered by the same text. */
 export function listAddress(kind: Kind, q: string): string {
-  return `${KINDS[kind].list}?q=${encodeURIComponent(q)}`;
+  // Customers and products open on the ones in use; the search counted the switched-off ones too.
+  const all = kind === "orders" ? "" : "&state=all";
+  return `${KINDS[kind].list}?q=${encodeURIComponent(q)}${all}`;
 }
