@@ -231,15 +231,27 @@ describe("the search page", () => {
     expect(screen.queryByText('No results for "zzz"')).not.toBeInTheDocument();
   }, 15_000);
 
-  it("shows the API's sentence for text that is too long, and no tables", async () => {
-    const tooLong = refusal(422, "invalid_request", "q: Use at most 100 characters.", [
-      { field: "q", message: "Use at most 100 characters." },
-    ]);
-    mockApi({ [ORDERS]: () => tooLong, [CUSTOMERS]: () => tooLong, [PRODUCTS]: () => tooLong });
+  it("takes a text longer than the API does as no search: the invitation, no request, the title Search", async () => {
+    const api = mockApi({});
     open(`/search?q=${"a".repeat(101)}`, ALL);
-    expect(await screen.findByText("q: Use at most 100 characters.")).toBeInTheDocument();
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(await screen.findByText("Search Tandaza")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Search" })).toBeInTheDocument();
+    expect(document.title).toBe("Search \u00b7 Tandaza");
+    expect(screen.getByRole("searchbox", { name: "Search orders, customers, products" })).toHaveValue("");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(api.calls).toHaveLength(0);
+  });
+
+  it("takes a text of exactly the length the API takes as a search", async () => {
+    const api = mockApi({
+      [ORDERS]: () => page([]),
+      [CUSTOMERS]: () => page([]),
+      [PRODUCTS]: () => page([]),
+    });
+    open(`/search?q=${"a".repeat(100)}`, ALL);
+    await screen.findByText(`No results for "${"a".repeat(100)}"`);
+    expect(api.to(ORDERS)[0]?.url.searchParams.get("q")).toBe("a".repeat(100));
   });
 
   it("puts new text in the address as a new step, so Back returns to the last search", async () => {

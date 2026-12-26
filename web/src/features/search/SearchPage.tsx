@@ -8,8 +8,7 @@ import { useListProducts } from "@/api/generated/endpoints/catalog/catalog";
 import { useListCustomers } from "@/api/generated/endpoints/customers/customers";
 import { useListOrders } from "@/api/generated/endpoints/orders/orders";
 import type { CustomerRead, OrderSummary, ProductRead } from "@/api/generated/model";
-import { ApiError } from "@/api/http";
-import { useCan, useCompany } from "@/lib";
+import { searchFromParam, useCan, useCompany } from "@/lib";
 import {
   type Column,
   DataTable,
@@ -19,7 +18,6 @@ import {
   orderStamp,
   Page,
   Panel,
-  Problem,
   SearchBox,
   SerialLink,
   Stamp,
@@ -42,7 +40,8 @@ export function SearchPage() {
   const can = useCan();
   const { currencyLabel } = useCompany();
   const [params, setParams] = useSearchParams();
-  const q = (params.get("q") ?? "").trim();
+  // A text longer than the API takes is no search: the invitation, and nothing is asked.
+  const q = searchFromParam(params.get("q")).trim();
 
   const allowed = {
     orders: can(KINDS.orders.permission),
@@ -73,7 +72,6 @@ export function SearchPage() {
     allowed.products ? products : null,
   ].filter((one) => one !== null);
 
-  const refused = shown.map((one) => one.error).find((e) => e instanceof ApiError && e.status === 422);
   const nothingAnywhere =
     asking && shown.length > 0 && shown.every((one) => one.isSuccess && one.data?.total === 0);
 
@@ -90,12 +88,6 @@ export function SearchPage() {
     body = (
       <Panel>
         <Empty title="Search Tandaza">{invitation(allowed)}</Empty>
-      </Panel>
-    );
-  } else if (refused) {
-    body = (
-      <Panel>
-        <Problem error={refused} />
       </Panel>
     );
   } else if (nothingAnywhere) {
@@ -258,8 +250,6 @@ function ResultPanel<Row>({ kind, q, result, columns, rowKey }: ResultPanelProps
   const { title, noun } = KINDS[kind];
   const rows = result.data?.items;
   const total = result.data?.total ?? 0;
-  // A refusal cannot be cured by asking again, so it has no button.
-  const refusedForRole = result.error instanceof ApiError && result.error.status === 403;
 
   return (
     <Panel title={title} flush>
@@ -271,7 +261,7 @@ function ResultPanel<Row>({ kind, q, result, columns, rowKey }: ResultPanelProps
         loadingRows={3}
         loading={result.isFetching && result.isPending}
         error={result.error}
-        onRetry={refusedForRole ? undefined : () => void result.refetch()}
+        onRetry={() => void result.refetch()}
         empty={<Empty title={`No ${noun} match "${q}"`} />}
       />
       {rows && total > 0 ? (

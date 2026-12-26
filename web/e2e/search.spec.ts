@@ -203,18 +203,24 @@ test("nothing found says so once, without tables", async ({ page, signIn }) => {
   await expect(page.getByRole("table")).toHaveCount(0);
 });
 
-test("text that is too long is refused in the API's words, and typing again clears it", async ({
+test("text that is too long is no search: the invitation, no list asked for, and typing again searches", async ({
   page,
   trading,
   signIn,
 }) => {
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    if (LIST_CALLS.test(request.url())) asked.push(request.url());
+  });
   await signIn(`/search?q=${"a".repeat(101)}`);
-  await expect(page.getByRole("alert")).toContainText("Use at most 100 characters.");
+  await expect(page.getByText("Search Tandaza")).toBeVisible();
+  await expect(page).toHaveTitle("Search \u00b7 Tandaza");
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByRole("table")).toHaveCount(0);
+  expect(asked).toEqual([]);
 
   await page.getByRole("searchbox", { name: FIELD }).fill("tea");
   await expect(page).toHaveURL(/\/search\?q=tea$/);
-  await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByRole("link", { name: trading.product.name })).toBeVisible();
 });
 
