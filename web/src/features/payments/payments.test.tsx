@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type {
   CustomerBalanceRead,
   OpenInvoiceRead,
+  PaymentPage,
   PaymentRead,
   PaymentTotals,
   Person,
@@ -58,12 +59,17 @@ const payment: PaymentRead = {
 };
 
 const totals: PaymentTotals = { amount: "151900.00", payments: 12, waiting: 3, waiting_amount: "9000.00" };
-const list = (items: PaymentRead[], total = items.length, over: Partial<PaymentTotals> = {}) => ({
+const list = (
+  items: PaymentRead[],
+  total = items.length,
+  over: Partial<PaymentTotals> | null = {},
+): PaymentPage => ({
   items,
   total,
   limit: 25,
   offset: 0,
-  totals: { ...totals, ...over },
+  // null is what the API sends when there is nothing to add up.
+  totals: over === null ? null : { ...totals, ...over },
 });
 
 function open(path: string, permissions: string[]) {
@@ -168,15 +174,30 @@ describe("the list of payments", () => {
     expect(sums).not.toHaveTextContent("KSh");
   });
 
-  it("leaves the sums out of a list of rejected payments, where the API's sums (which skip them) would contradict the rows", async () => {
+  it("shows the sums whenever the API sent them, whichever status is listed, and waiting even when nothing waits", async () => {
     mockApi({
       ...people,
       "GET /api/v1/payments": () =>
-        list([{ ...payment, status: "rejected" }], 1, { amount: "0.00", payments: 0, waiting: 0 }),
+        list([{ ...payment, status: "rejected" }], 1, {
+          amount: "777.00",
+          payments: 0,
+          waiting: 0,
+          waiting_amount: "0.00",
+        }),
     });
     open("/payments?status=rejected", VIEW_ALL);
+    const sums = (await screen.findByText("Amount, not counting rejected")).closest("dl");
+    if (!sums) throw new Error("no totals");
+    expect(within(sums).getByText("777.00")).toBeInTheDocument();
+    expect(within(sums).getByText("Of it, waiting").nextElementSibling).toHaveTextContent("0.00");
+  });
+
+  it("shows no sums when the API sent none, though rows are listed", async () => {
+    mockApi({ ...people, "GET /api/v1/payments": () => list([payment], 1, null) });
+    open("/payments", VIEW_ALL);
     await screen.findByRole("link", { name: "RC-000088" });
     expect(screen.queryByText("Amount, not counting rejected")).not.toBeInTheDocument();
+    expect(screen.queryByText("Of it, waiting")).not.toBeInTheDocument();
   });
 
   it("writes a payment's number as a link in serial red, and cuts no reference short", async () => {
@@ -214,14 +235,26 @@ describe("the list of payments", () => {
     for (const link of links) expect(link).toHaveClass("decoration-carbon-soft", "aria-[current]:font-bold");
   });
 
-  it("sends a From or To only when it is a day, and says what to choose on the customer filter", async () => {
+  it("sends a From or To only when it is a day, keeps the other out of its field, and says what to choose on the customer filter", async () => {
     const api = mockApi({ ...people, "GET /api/v1/payments": () => list([payment]) });
     open("/payments?from=2026-12-01&to=2026-12-1", VIEW_ALL);
     await screen.findByRole("link", { name: "RC-000088" });
     const asked = Object.fromEntries(api.to("GET /api/v1/payments")[0]?.url.searchParams ?? []);
     expect(asked).toMatchObject({ date_from: "2026-12-01" });
     expect(asked).not.toHaveProperty("date_to");
+    expect(screen.getByLabelText("From")).toHaveValue("2026-12-01");
+    expect(screen.getByLabelText("To")).toHaveValue("");
     expect(screen.getByLabelText("Customer")).toHaveTextContent("Choose a customer");
+  });
+
+  it("counts none of the values the address should not hold as a filter", async () => {
+    mockApi({ ...people, "GET /api/v1/payments": () => list([payment]) });
+    open(`/payments?status=bogus&method=gold&from=yesterday&to=2026-12-1&customer=half&by=zzz`, VIEW_ALL);
+    await screen.findByRole("link", { name: "RC-000088" });
+    expect(screen.getByLabelText("Status")).toHaveValue("");
+    expect(screen.getByLabelText("Method")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Filters" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
   });
 
   it("puts a chosen filter in the address and goes back to the first page", async () => {
@@ -329,7 +362,7 @@ describe("recording a payment", () => {
     const api = mockApi({ ...lookups, "POST /api/v1/payments": () => payment });
     const { router } = open(`/payments/new?customer=${CUSTOMER}`, MAY);
 
-    await userEvent.type(await screen.findByLabelText(/^Amount$/), " 4000.00");
+    await userEvent.type(await screen.findByLabelText("Amount", { exact: true }), " 4000.00");
     await userEvent.selectOptions(screen.getByLabelText("Method"), "M-Pesa");
     await userEvent.type(screen.getByLabelText(/^M-Pesa code/), "TEST12345X");
     // The invoice list is in; the second row is the one to set against.
@@ -351,11 +384,24 @@ describe("recording a payment", () => {
     expect(body).not.toHaveProperty("received_at");
   });
 
+  it("sends the amount typed on an invoice's row trimmed", async () => {
+    const api = mockApi({ ...lookups, "POST /api/v1/payments": () => payment });
+    open(`/payments/new?customer=${CUSTOMER}`, MAY);
+    await userEvent.type(await screen.findByLabelText("Amount", { exact: true }), "100.00");
+    await userEvent.type(await screen.findByLabelText("Amount to set against SO-000006"), " 40.00 ");
+    await userEvent.click(screen.getByRole("button", { name: "Record payment" }));
+
+    await waitFor(() => expect(api.to("POST /api/v1/payments")).toHaveLength(1));
+    expect(api.to("POST /api/v1/payments")[0]?.body).toMatchObject({
+      allocations: [{ order_id: ORDER_A, amount: "40.00" }],
+    });
+  });
+
   it("shows the customer's balance and the unpaid invoices only to a role that may see balances", async () => {
     const api = mockApi({ ...lookups });
     open(`/payments/new?customer=${CUSTOMER}`, ["payments.create", "customers.view"]);
 
-    expect(await screen.findByLabelText(/^Amount$/)).toBeInTheDocument();
+    expect(await screen.findByLabelText("Amount", { exact: true })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Set against unpaid invoices" })).not.toBeInTheDocument();
     expect(api.calls.map((call) => call.url.pathname)).toEqual([`/api/v1/customers/${CUSTOMER}`]);
   });
@@ -380,7 +426,7 @@ describe("recording a payment", () => {
     open("/payments/new", MAY);
     const field = await screen.findByLabelText("Customer");
     expect(field).toHaveTextContent("Choose a customer");
-    await userEvent.type(screen.getByLabelText(/^Amount$/), "100.00");
+    await userEvent.type(screen.getByLabelText("Amount", { exact: true }), "100.00");
     await userEvent.click(screen.getByRole("button", { name: "Record payment" }));
 
     await waitFor(() => expect(field).toHaveAccessibleDescription(/This is required\./));
@@ -392,7 +438,7 @@ describe("recording a payment", () => {
     open(`/payments/new?order=${ORDER_B}`, MAY);
 
     // The invoice says whose it is; no order is read.
-    expect(await screen.findByLabelText(/^Amount$/)).toHaveValue("4486.60");
+    expect(await screen.findByLabelText("Amount", { exact: true })).toHaveValue("4486.60");
     await waitFor(() =>
       expect(screen.getByLabelText("Amount to set against SO-000007")).toHaveValue("4486.60"),
     );
@@ -418,7 +464,7 @@ describe("recording a payment", () => {
     });
     open(`/payments/new?customer=${CUSTOMER}`, MAY);
 
-    await userEvent.type(await screen.findByLabelText(/^Amount$/), "100.00");
+    await userEvent.type(await screen.findByLabelText("Amount", { exact: true }), "100.00");
     const row = await screen.findByLabelText("Amount to set against SO-000007");
     await userEvent.type(row, "99999999.00");
     const before = api.to("GET /api/v1/balances/invoices").length;
@@ -426,7 +472,7 @@ describe("recording a payment", () => {
 
     await waitFor(() => expect(row).toHaveAccessibleDescription(/is too much\./));
     expect(row).toHaveValue("99999999.00");
-    expect(screen.getByLabelText(/^Amount$/)).toHaveValue("100.00");
+    expect(screen.getByLabelText("Amount", { exact: true })).toHaveValue("100.00");
     await waitFor(() => expect(api.to("GET /api/v1/balances/invoices").length).toBeGreaterThan(before));
   });
 
@@ -442,7 +488,7 @@ describe("recording a payment", () => {
       },
     });
     open(`/payments/new?customer=${CUSTOMER}`, MAY);
-    await userEvent.type(await screen.findByLabelText(/^Amount$/), "100.00");
+    await userEvent.type(await screen.findByLabelText("Amount", { exact: true }), "100.00");
 
     const press = async () => userEvent.click(screen.getByRole("button", { name: "Record payment" }));
     await press();
@@ -460,7 +506,7 @@ describe("recording a payment", () => {
   it("asks for a reference only when money did not change hands in cash, and sends the banking date of a cheque only", async () => {
     const api = mockApi({ ...lookups, "POST /api/v1/payments": () => payment });
     open(`/payments/new?customer=${CUSTOMER}`, MAY);
-    await userEvent.type(await screen.findByLabelText(/^Amount$/), "100.00");
+    await userEvent.type(await screen.findByLabelText("Amount", { exact: true }), "100.00");
     expect(screen.queryByLabelText(/^M-Pesa code/)).not.toBeInTheDocument();
 
     await userEvent.selectOptions(screen.getByLabelText("Method"), "Cheque");
@@ -480,7 +526,7 @@ describe("recording a payment", () => {
   it("does not send a banking date typed for a cheque once the method is another", async () => {
     const api = mockApi({ ...lookups, "POST /api/v1/payments": () => payment });
     open(`/payments/new?customer=${CUSTOMER}`, MAY);
-    await userEvent.type(await screen.findByLabelText(/^Amount$/), "100.00");
+    await userEvent.type(await screen.findByLabelText("Amount", { exact: true }), "100.00");
     await userEvent.selectOptions(screen.getByLabelText("Method"), "Cheque");
     await userEvent.type(screen.getByLabelText(/^Cheque number/), "000123");
     await userEvent.type(screen.getByLabelText(/^Date it can be banked/), "2027-01-05");
@@ -639,32 +685,119 @@ describe("one payment", () => {
     expect(screen.queryByRole("button", { name: "Reject payment" })).not.toBeInTheDocument();
   });
 
-  it("says in the dialog that someone else decided first, and shows their decision behind it", async () => {
-    let current = payment;
+  it.each([
+    ["/orders?x=1", "/payments"],
+    ["/paymentsfoo", "/payments"],
+    ["/payments", "/payments"],
+    ["/payments?status=pending&page=2", "/payments?status=pending&page=2"],
+  ])("leads back to %s as %s", async (from, back) => {
+    mockApi(read);
+    // Arrived from another address, as a link that carries `from` brings it.
+    renderPage(<PaymentsRoutes />, {
+      path: `/payments/${PAYMENT}`,
+      route: "/payments/*",
+      permissions: ACCOUNTS,
+      state: { from },
+    });
+    await screen.findByRole("heading", { name: "Payment RC-000088" });
+    expect(screen.getByRole("link", { name: "Payments" })).toHaveAttribute("href", back);
+  });
+
+  it("names the customer as a link only for a role that may see customers", async () => {
+    mockApi(read);
+    const first = open(`/payments/${PAYMENT}`, ACCOUNTS);
+    expect(await screen.findByRole("link", { name: ref.name })).toHaveAttribute(
+      "href",
+      `/customers/${CUSTOMER}`,
+    );
+    first.unmount();
+
+    open(`/payments/${PAYMENT}`, ["payments.view"]);
+    await screen.findByRole("heading", { name: "Payment RC-000088" });
+    expect(screen.getByText(ref.name)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: ref.name })).not.toBeInTheDocument();
+  });
+
+  it("says that the amounts no longer count only on a rejected payment that has some set against invoices", async () => {
+    const rejected = {
+      ...payment,
+      status: "rejected" as const,
+      review_note: "Not on the statement.",
+      reviewed_at: "2026-12-18T07:00:00Z",
+      reviewed_by_id: "x",
+      reviewed_by: { id: "x", full_name: "Njeri Mwangi" },
+      unallocated: "0.00",
+    };
+    mockApi({ [`GET /api/v1/payments/${PAYMENT}`]: () => rejected });
+    const first = open(`/payments/${PAYMENT}`, VIEW);
+    expect(
+      await screen.findByText(/so these amounts no longer count against the invoices/),
+    ).toBeInTheDocument();
+    first.unmount();
+
+    mockApi({ [`GET /api/v1/payments/${PAYMENT}`]: () => ({ ...rejected, allocations: [] }) });
+    open(`/payments/${PAYMENT}`, VIEW);
+    expect(await screen.findByText("Nothing was set against an invoice.")).toBeInTheDocument();
+    expect(screen.queryByText(/no longer count/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["confirm", "Confirm payment"],
+    ["reject", "Reject payment"],
+  ] as const)(
+    "says in the dialog that someone else decided first, and offers only Close, not the %s form",
+    async (kind, opening) => {
+      let current = payment;
+      mockApi({
+        [`GET /api/v1/payments/${PAYMENT}`]: () => current,
+        [`POST /api/v1/payments/${PAYMENT}/${kind}`]: () => {
+          current = {
+            ...payment,
+            status: kind === "confirm" ? "rejected" : "confirmed",
+            review_note: "Decided.",
+            reviewed_at: "2026-12-18T07:00:00Z",
+            reviewed_by: { id: "x", full_name: "Njeri Mwangi" },
+            reviewed_by_id: "x",
+          };
+          return refusal(422, "wrong_status", "Payment RC-000088 is already decided.");
+        },
+      });
+      open(`/payments/${PAYMENT}`, ACCOUNTS);
+
+      await userEvent.click(await screen.findByRole("button", { name: opening }));
+      const dialog = await screen.findByRole("dialog");
+      if (kind === "reject") await userEvent.type(within(dialog).getByLabelText("Reason"), "Not found");
+      await userEvent.click(within(dialog).getByRole("button", { name: opening }));
+
+      expect(await within(dialog).findByText("Payment RC-000088 is already decided.")).toBeInTheDocument();
+      expect(
+        within(dialog)
+          .getAllByRole("button")
+          .map((button) => button.textContent),
+      ).toEqual(["Close"]);
+      expect(within(dialog).queryByLabelText(/Reason|Note/)).not.toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(screen.queryByRole("button", { name: opening })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Reject payment" })).not.toBeInTheDocument();
+    },
+  );
+
+  it("keeps the dialog open with its form and both buttons when the API refuses and the payment still waits", async () => {
     mockApi({
-      [`GET /api/v1/payments/${PAYMENT}`]: () => current,
-      [`POST /api/v1/payments/${PAYMENT}/confirm`]: () => {
-        current = {
-          ...payment,
-          status: "rejected",
-          review_note: "Not on the statement.",
-          reviewed_at: "2026-12-18T07:00:00Z",
-          reviewed_by: { id: "x", full_name: "Njeri Mwangi" },
-          reviewed_by_id: "x",
-        };
-        return refusal(422, "wrong_status", "Payment RC-000088 is already rejected.");
-      },
+      ...read,
+      [`POST /api/v1/payments/${PAYMENT}/confirm`]: () =>
+        refusal(409, "conflict", "Accounts cannot confirm this payment yet."),
     });
     open(`/payments/${PAYMENT}`, ACCOUNTS);
-
     await userEvent.click(await screen.findByRole("button", { name: "Confirm payment" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Confirm payment" }));
 
-    expect(await within(dialog).findByText("Payment RC-000088 is already rejected.")).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(await screen.findByText("Rejected")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Confirm payment" })).not.toBeInTheDocument();
+    expect(await within(dialog).findByText("Accounts cannot confirm this payment yet.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("textbox", { name: /^Note/ })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Confirm payment" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
   });
 
   it("sends nothing when the dialog is cancelled", async () => {

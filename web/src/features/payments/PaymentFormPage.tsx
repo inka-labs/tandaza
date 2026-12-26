@@ -175,7 +175,7 @@ export function PaymentFormPage() {
           amount: values.amount.trim(),
           method: values.method,
           ...(values.method !== "cash" ? { reference } : {}),
-          ...(values.method === "cheque" && maturity ? { maturity_date: maturity } : {}),
+          ...(maturity ? { maturity_date: maturity } : {}),
           allocations: rows,
           ...(note ? { note } : {}),
           ...(collected ? { received_at: collected } : {}),

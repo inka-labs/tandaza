@@ -8,7 +8,7 @@ import { useReadCustomer } from "@/api/generated/endpoints/customers/customers";
 import { useListPayments } from "@/api/generated/endpoints/payments/payments";
 import { useListPeople } from "@/api/generated/endpoints/users/users";
 import type { PaymentMethod, PaymentRead, PaymentStatus } from "@/api/generated/model";
-import { formatDay, isDay, isId, useCan, useCompany, useListParams } from "@/lib";
+import { formatDay, isDay, isId, oneOf, useCan, useCompany, useListParams } from "@/lib";
 import {
   Button,
   type Column,
@@ -39,17 +39,27 @@ import { findCustomers, METHODS, methodName, STATUSES } from "./words";
 // Every filter the list has, with what it holds when nothing is chosen.
 const FILTERS = { q: "", status: "", method: "", from: "", to: "", customer: "", by: "" };
 
+// What each filter must look like to be taken from the address; one that does not fit is not set.
+const SHAPES = {
+  status: oneOf(STATUSES.map((one) => one.value)),
+  method: oneOf(METHODS.map((one) => one.value)),
+  from: isDay,
+  to: isDay,
+  customer: isId,
+  by: isId,
+};
+
 export function PaymentsPage() {
   const can = useCan();
   const location = useLocation();
   const { currencyLabel } = useCompany();
-  const [filters, setFilter, paging] = useListParams(FILTERS);
+  const [filters, setFilter, paging] = useListParams(FILTERS, { shapes: SHAPES });
   const allowed = can("payments.view");
   // Without view-all every row is the person's own: no waiting count, no one to filter by.
   const everyone = allowed && can("payments.view_all");
   const canFindCustomers = allowed && can("customers.view");
 
-  const customerId = isId(filters.customer) ? filters.customer : undefined;
+  const customerId = filters.customer || undefined;
   const [picked, setPicked] = useState<PickerOption | null>(null);
   const chosen = useReadCustomer(customerId ?? "", {
     query: { enabled: canFindCustomers && customerId !== undefined },
@@ -58,17 +68,12 @@ export function PaymentsPage() {
   const payments = useListPayments(
     {
       q: filters.q || undefined,
-      // A value the address should not hold is not sent; the list then shows everything.
-      status: STATUSES.some((one) => one.value === filters.status)
-        ? (filters.status as PaymentStatus)
-        : undefined,
-      method: METHODS.some((one) => one.value === filters.method)
-        ? (filters.method as PaymentMethod)
-        : undefined,
-      date_from: isDay(filters.from) ? filters.from : undefined,
-      date_to: isDay(filters.to) ? filters.to : undefined,
+      status: (filters.status || undefined) as PaymentStatus | undefined,
+      method: (filters.method || undefined) as PaymentMethod | undefined,
+      date_from: filters.from || undefined,
+      date_to: filters.to || undefined,
       customer_id: customerId,
-      received_by_id: everyone && isId(filters.by) ? filters.by : undefined,
+      received_by_id: everyone ? filters.by || undefined : undefined,
       limit: paging.limit,
       offset: paging.offset,
     },
@@ -94,9 +99,6 @@ export function PaymentsPage() {
         : null;
   const waitingCount = waiting.data?.total ?? 0;
   const totals = payments.data?.totals;
-  // The API sums only the payments that count, so on a list of rejected ones its sums would say
-  // nothing about the rows beneath them.
-  const showTotals = (payments.data?.total ?? 0) > 0 && filters.status !== "rejected";
 
   const columns: Column<PaymentRead>[] = [
     {
@@ -282,14 +284,12 @@ export function PaymentsPage() {
       </FilterBar>
 
       <Panel flush>
-        {totals && showTotals ? (
+        {totals ? (
           <Totals
             items={[
               { label: "Amount, not counting rejected", value: <Money value={totals.amount} /> },
               { label: "Payments", value: <span className="num">{totals.payments}</span> },
-              ...(totals.waiting > 0
-                ? [{ label: "Of it, waiting", value: <Money value={totals.waiting_amount} /> }]
-                : []),
+              { label: "Of it, waiting", value: <Money value={totals.waiting_amount} /> },
             ]}
           />
         ) : null}

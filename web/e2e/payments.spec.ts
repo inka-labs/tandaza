@@ -80,8 +80,8 @@ test("record a payment against an invoice, then confirm it", async ({
   await signIn(`/payments/new?customer=${customer.id}`, await person("Accountant"));
 
   await page.getByLabel("Method").selectOption("M-Pesa");
-  await page.getByLabel(/^M-Pesa code/).fill("TEST12345X");
-  await page.getByLabel(/^Amount$/).fill("100.00");
+  await page.getByLabel("M-Pesa code", { exact: true }).fill("TEST12345X");
+  await page.getByLabel("Amount", { exact: true }).fill("100.00");
   await page.getByLabel(`Amount to set against ${invoice.number}`).fill("100.00");
   await page.getByRole("button", { name: "Record payment" }).click();
 
@@ -101,6 +101,7 @@ test("record a payment against an invoice, then confirm it", async ({
   await expect(page.getByText("Confirmed", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Confirm payment" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Reject payment" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
 
   // The API holds exactly what was typed, decided by the accountant.
   const stored = await api.get<{ items: { status: string; reference: string; amount: string }[] }>(
@@ -135,6 +136,9 @@ test("rejecting needs a reason, and the API's words about it are beside the fiel
   await expect(page.getByText("M-Pesa code not found on the statement.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Reject payment" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Confirm payment" })).toHaveCount(0);
+  // The decision took its own buttons off the page. The keyboard was on one of them: it is now on
+  // the page's heading, where a screen reader says what the page is, and not on nothing.
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
 
   // The API holds the decision and the reason as written, and has put nothing of it on the account.
   const stored = await api.get<{
@@ -151,15 +155,64 @@ test("rejecting needs a reason, and the API's words about it are beside the fiel
   expect(stored.reviewed_by).not.toBeNull();
   await expect(page.getByText("paid ahead (KSh): 0.00", { exact: false })).toBeVisible();
 
-  // The API's sums are over the payments that count. This company's only payment is now rejected, so
-  // there is nothing to add up, and the API gives no sums: none are shown, with the filter or without.
-  await page.goto("/payments?status=rejected");
+  // This customer's only payment is now rejected, so there is nothing to add up: the API gives no
+  // sums, and none are shown, with the status filter or without it.
+  await page.goto(`/payments?customer=${customer.id}&status=rejected`);
   const table = page.getByRole("table", { name: "Payments" });
   await expect(table.getByRole("link", { name: waiting.number })).toBeVisible();
   await expect(page.getByText("Amount, not counting rejected")).toHaveCount(0);
-  await page.goto("/payments");
+  await page.goto(`/payments?customer=${customer.id}`);
   await expect(table.getByRole("link", { name: waiting.number })).toBeVisible();
   await expect(page.getByText("Amount, not counting rejected")).toHaveCount(0);
+});
+
+test("the list shows the API's sums once a payment that counts exists, and waiting as well", async ({
+  page,
+  api,
+  person,
+  signIn,
+}) => {
+  const customer = await newCustomer(api, "Zawadi Stores Embakasi");
+  const counted = await collect(api, customer.id, { amount: "250.00" });
+  await api.post(`/api/v1/payments/${counted.id}/confirm`, {});
+  const rejected = await collect(api, customer.id, { amount: "75.00" });
+  await api.post(`/api/v1/payments/${rejected.id}/reject`, { note: "Not on the statement." });
+  await collect(api, customer.id, { amount: "30.00" });
+  await signIn(`/payments?customer=${customer.id}`, await person("Accountant"));
+
+  // The sums are the API's, over the payments that count: the rejected one is not in them.
+  const sums = page.locator("dl").filter({ hasText: "Amount, not counting rejected" });
+  await expect(sums).toBeVisible();
+  await expect(sums).toContainText("280.00");
+  await expect(sums.getByText("Of it, waiting").locator("xpath=following-sibling::*[1]")).toHaveText("30.00");
+});
+
+test("a payment decided by someone else first is refused inside the dialog, which then offers only Close", async ({
+  page,
+  api,
+  person,
+  signIn,
+}) => {
+  const customer = await newCustomer(api, "Baraka Duka Githurai");
+  const waiting = await collect(api, customer.id, { method: "mpesa", reference: "DECIDED001" });
+  await signIn(`/payments/${waiting.id}`, await person("Accountant"));
+  await expect(page.getByRole("button", { name: "Confirm payment" })).toBeVisible();
+
+  // Rejected through the API after the page was loaded.
+  await api.post(`/api/v1/payments/${waiting.id}/reject`, { note: "Not on the statement." });
+  await page.getByRole("button", { name: "Confirm payment" }).click();
+  const dialog = page.getByRole("dialog", { name: "Confirm this payment" });
+  await dialog.getByRole("button", { name: "Confirm payment" }).click();
+
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(dialog.getByRole("button")).toHaveText(["Close"]);
+  await expect(dialog.getByLabel(/^Note/)).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Rejected", { exact: true })).toBeVisible();
+  // The button that opened the dialog went when the payment was read again, so the keyboard is on
+  // the page's heading, not on nothing.
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
 });
 
 test("what the server refuses on the form is said beside the invoice row, with everything typed kept", async ({
@@ -174,9 +227,9 @@ test("what the server refuses on the form is said beside the invoice row, with e
   await signIn(`/payments/new?customer=${customer.id}`, await person("Accountant"));
 
   await page.getByLabel("Method").selectOption("M-Pesa");
-  await page.getByLabel(/^M-Pesa code/).fill("TEST99999Z");
+  await page.getByLabel("M-Pesa code", { exact: true }).fill("TEST99999Z");
   // Enough money for the row, so it is the invoice that cannot take the amount.
-  await page.getByLabel(/^Amount$/).fill("99999999.00");
+  await page.getByLabel("Amount", { exact: true }).fill("99999999.00");
   const row = page.getByLabel(`Amount to set against ${invoice.number}`);
   await row.fill("99999999.00");
   await page.getByRole("button", { name: "Record payment" }).click();
@@ -184,8 +237,8 @@ test("what the server refuses on the form is said beside the invoice row, with e
   await expect(page.getByText("is too much.", { exact: false })).toBeVisible();
   await expect(row).toHaveAttribute("aria-invalid", "true");
   await expect(row).toHaveValue("99999999.00");
-  await expect(page.getByLabel(/^Amount$/)).toHaveValue("99999999.00");
-  await expect(page.getByLabel(/^M-Pesa code/)).toHaveValue("TEST99999Z");
+  await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("99999999.00");
+  await expect(page.getByLabel("M-Pesa code", { exact: true })).toHaveValue("TEST99999Z");
   await expect(page).toHaveURL(/\/payments\/new/);
 });
 
@@ -196,7 +249,7 @@ test("a customer left out is refused in the API's words beside the customer fiel
 }) => {
   await signIn("/payments/new", await person("Accountant"));
 
-  await page.getByLabel(/^Amount$/).fill("100.00");
+  await page.getByLabel("Amount", { exact: true }).fill("100.00");
   await page.getByRole("button", { name: "Record payment" }).click();
 
   const customer = page.getByRole("button", { name: "Customer" });
@@ -205,7 +258,7 @@ test("a customer left out is refused in the API's words beside the customer fiel
   await expect(page.getByText("This is required.")).toHaveCount(1);
   await expect(page.getByText("not a valid id", { exact: false })).toHaveCount(0);
   await expect(page).toHaveURL(/\/payments\/new/);
-  await expect(page.getByLabel(/^Amount$/)).toHaveValue("100.00");
+  await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("100.00");
 });
 
 test("an address with a malformed id is a page that is not found, not an error panel", async ({
@@ -275,7 +328,7 @@ test("a role that may look but not act sees the list and a waiting payment, and 
 
   await page.goto("/payments/new");
   await expect(page.getByRole("heading", { name: "Your role cannot open this page" })).toBeVisible();
-  await expect(page.getByLabel(/^Amount$/)).toHaveCount(0);
+  await expect(page.getByLabel("Amount", { exact: true })).toHaveCount(0);
 });
 
 test("a role without payments has no menu item, and the page asks the API for nothing", async ({
@@ -364,7 +417,7 @@ test("pressing Record payment again after the answer was lost records one paymen
 }) => {
   const customer = await newCustomer(api, "Neema Duka Roysambu");
   await signIn(`/payments/new?customer=${customer.id}`, await person("Accountant"));
-  await page.getByLabel(/^Amount$/).fill("100.00");
+  await page.getByLabel("Amount", { exact: true }).fill("100.00");
 
   // The first try reaches the server, and its answer never reaches the page.
   let blocked = true;

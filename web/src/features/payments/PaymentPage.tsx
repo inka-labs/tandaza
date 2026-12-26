@@ -30,6 +30,7 @@ import {
   Panel,
   Problem,
   paymentStamp,
+  Refusal,
   Serial,
   SerialLink,
   Skeleton,
@@ -57,7 +58,10 @@ export function PaymentPage() {
   // Back to the list as it was left, filters and page kept, when that is where the person came from.
   const from = (location.state as { from?: unknown } | null)?.from;
   const list = {
-    to: typeof from === "string" && from.startsWith("/payments") ? from : "/payments",
+    to:
+      typeof from === "string" && (from === "/payments" || from.startsWith("/payments?"))
+        ? from
+        : "/payments",
     label: "Payments",
   };
 
@@ -152,7 +156,7 @@ export function PaymentPage() {
             </Stamp>
             <div className="sm:order-1">
               <p className="text-sm text-ink-2">Amount ({currencyLabel})</p>
-              <Money value={record.amount} className="text-3xl font-bold" />
+              <Money value={record.amount} className="text-2xl font-semibold" />
             </div>
           </div>
           <Facts columns={2}>
@@ -197,7 +201,7 @@ export function PaymentPage() {
 
         <div className="flex min-w-0 flex-col gap-4">
           <Panel title="Set against" flush>
-            {record.status === "rejected" ? (
+            {record.status === "rejected" && record.allocations.length > 0 ? (
               <p className="border-b border-rule px-4 py-3 text-ink-2">
                 This payment was rejected, so these amounts no longer count against the invoices.
               </p>
@@ -207,13 +211,7 @@ export function PaymentPage() {
               columns={columns}
               rows={record.allocations}
               rowKey={(row) => row.order_id}
-              empty={
-                <Empty title="No invoice">
-                  {record.status === "rejected"
-                    ? "Nothing was set against an invoice."
-                    : "Nothing was set against an invoice."}
-                </Empty>
-              }
+              empty={<Empty title="No invoice">Nothing was set against an invoice.</Empty>}
             />
             {/* The API's figure: 0.00 for a rejected payment, so the page need not know which is which. */}
             <p className="border-t border-rule px-4 py-3">
@@ -239,6 +237,7 @@ export function PaymentPage() {
         <DecisionDialog
           kind={deciding}
           payment={record}
+          possible={decidable}
           onClose={() => setDeciding(null)}
           onDecided={() => {
             setJustDecided(true);
@@ -253,12 +252,14 @@ export function PaymentPage() {
 interface DecisionDialogProps {
   kind: Decision;
   payment: PaymentRead;
+  /** Whether the payment is still waiting and the person may decide it, as read now. */
+  possible: boolean;
   onClose: () => void;
   onDecided: () => void;
 }
 
 /** Confirming (a note, if any) or rejecting (a reason, needed). Mounted only while it is open. */
-function DecisionDialog({ kind, payment, onClose, onDecided }: DecisionDialogProps) {
+function DecisionDialog({ kind, payment, possible, onClose, onDecided }: DecisionDialogProps) {
   const { currencyLabel } = useCompany();
   const formId = useId();
   const [text, setText] = useState("");
@@ -287,6 +288,7 @@ function DecisionDialog({ kind, payment, onClose, onDecided }: DecisionDialogPro
         if (!open && !action.isPending) onClose();
       }}
       title={rejecting ? "Reject this payment" : "Confirm this payment"}
+      possible={possible}
       description={
         <>
           {payment.number}, {payment.customer.name}, amount in {currencyLabel}:{" "}
@@ -310,22 +312,26 @@ function DecisionDialog({ kind, payment, onClose, onDecided }: DecisionDialogPro
         </>
       }
     >
-      <Form id={formId} error={action.error} onSubmit={send}>
-        {rejecting ? (
-          <Field
-            label="Reason"
-            name="note"
-            required
-            hint="Say what accounts found, for example: the M-Pesa code is not on the statement. The amount goes back on the customer's account."
-          >
-            <Textarea value={text} maxLength={500} onChange={(event) => setText(event.target.value)} />
-          </Field>
-        ) : (
-          <Field label="Note (optional)" name="note">
-            <Textarea value={text} maxLength={500} onChange={(event) => setText(event.target.value)} />
-          </Field>
-        )}
-      </Form>
+      {possible ? (
+        <Form id={formId} error={action.error} onSubmit={send}>
+          {rejecting ? (
+            <Field
+              label="Reason"
+              name="note"
+              required
+              hint="Say what accounts found, for example: the M-Pesa code is not on the statement. The amount goes back on the customer's account."
+            >
+              <Textarea value={text} maxLength={500} onChange={(event) => setText(event.target.value)} />
+            </Field>
+          ) : (
+            <Field label="Note (optional)" name="note">
+              <Textarea value={text} maxLength={500} onChange={(event) => setText(event.target.value)} />
+            </Field>
+          )}
+        </Form>
+      ) : (
+        <Refusal error={action.error} />
+      )}
     </Dialog>
   );
 }
