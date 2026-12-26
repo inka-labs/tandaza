@@ -142,7 +142,7 @@ const overview: Overview = {
       },
     ],
     payments_waiting: { count: 16, amount: "48750.00" },
-    overdue: { count: 3, amount: "86200.00" },
+    overdue: { count: 3, amount: "86200.00", after_days: 45 },
     low_stock: [
       {
         warehouse: { id: "s1", code: "MAIN", name: "Main store", kind: "warehouse" },
@@ -447,10 +447,11 @@ describe("what needs attention", () => {
     expect(links).toEqual([
       "/payments?status=pending",
       "/balances?overdue=1",
-      "/inventory/balances?warehouse=s1",
+      "/inventory/balances?warehouse=s1&low=1",
     ]);
     expect(attention.getByText(/16 payments are waiting for accounts/)).toHaveTextContent("48,750.00");
-    expect(attention.getByText(/3 customers have owed for over 30 days/)).toHaveTextContent("86,200.00");
+    // The number of days is the API's (45 here), never one the page knows.
+    expect(attention.getByText(/3 customers have owed for over 45 days/)).toHaveTextContent("86,200.00");
     expect(attention.getByText(/Main store:/)).toHaveTextContent(
       "Main store: Highland Tea Bags 100s and Rift Instant Coffee 50g are below one day's loading",
     );

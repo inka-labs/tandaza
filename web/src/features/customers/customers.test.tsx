@@ -220,7 +220,17 @@ describe("one customer", () => {
   const routes = {
     [`GET /api/v1/customers/${baraka.id}`]: () => baraka,
     "GET /api/v1/balances": () =>
-      page([{ customer_id: baraka.id, code: baraka.code, name: baraka.name, balance: "4486.60" }]),
+      page([
+        // "paid_ahead" beside a figure with no minus sign: the word can only have come from the
+        // API's `standing`, not from the page reading the amount.
+        {
+          customer_id: baraka.id,
+          code: baraka.code,
+          name: baraka.name,
+          balance: "4486.60",
+          standing: "paid_ahead",
+        },
+      ]),
     "GET /api/v1/orders": () => page([]),
   };
 
@@ -250,6 +260,7 @@ describe("one customer", () => {
     ]);
 
     expect(await screen.findByText("4,486.60")).toBeInTheDocument();
+    expect(screen.getByText("Paid ahead")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Sell to this customer" })).toHaveAttribute(
       "href",
       `/orders/new?customer=${baraka.id}`,

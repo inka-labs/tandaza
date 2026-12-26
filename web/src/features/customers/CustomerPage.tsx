@@ -2,13 +2,13 @@
 // page follows: the name as the title, the actions the role may take on the right, the details as
 // labelled facts, and panels for what other areas know about the record.
 
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 import { useListBalances } from "@/api/generated/endpoints/balances/balances";
 import { useReadCustomer, useUpdateCustomer } from "@/api/generated/endpoints/customers/customers";
 import { useListOrders } from "@/api/generated/endpoints/orders/orders";
 import type { OrderSummary } from "@/api/generated/model";
 import { ApiError } from "@/api/http";
-import { useCan, useCompany } from "@/lib";
+import { standingName, useCan, useCompany } from "@/lib";
 import {
   Button,
   type Column,
@@ -29,6 +29,7 @@ import {
   SerialLink,
   Skeleton,
   Stamp,
+  TextLink,
   When,
 } from "@/ui";
 import { channelName } from "./words";
@@ -183,14 +184,7 @@ export function CustomerPage() {
           {can("balances.view") ? (
             <Panel
               title="Account"
-              actions={
-                <Link
-                  to={`/balances/customers/${record.id}`}
-                  className="font-semibold text-carbon underline-offset-4 hover:underline"
-                >
-                  Statement
-                </Link>
-              }
+              actions={<TextLink to={`/balances/customers/${record.id}`}>Statement</TextLink>}
             >
               {balance.error ? (
                 <Problem error={balance.error} onRetry={() => void balance.refetch()} />
@@ -198,30 +192,26 @@ export function CustomerPage() {
                 <Facts columns={1}>
                   <Fact label={`Balance (${currencyLabel})`}>
                     {owed ? (
-                      <Money value={owed.balance} className="text-xl" />
+                      <>
+                        <Money value={owed.balance} className="text-xl" />
+                        {/* The API says how the balance stands; the page never reads the sign of an amount. */}
+                        <span className="ml-2 text-sm font-normal text-ink-2">
+                          {standingName(owed.standing)}
+                        </span>
+                      </>
                     ) : (
                       <Skeleton className="h-6 w-28" />
                     )}
                   </Fact>
                 </Facts>
               )}
-              <p className="mt-2 text-sm text-ink-2">
-                Above zero, the customer owes. Below zero, they have paid ahead.
-              </p>
             </Panel>
           ) : null}
 
           {can("orders.view") ? (
             <Panel
               title="Latest orders"
-              actions={
-                <Link
-                  to={`/orders?customer=${record.id}`}
-                  className="font-semibold text-carbon underline-offset-4 hover:underline"
-                >
-                  All orders
-                </Link>
-              }
+              actions={<TextLink to={`/orders?customer=${record.id}`}>All orders</TextLink>}
               flush
             >
               <DataTable

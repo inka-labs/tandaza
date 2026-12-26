@@ -2,10 +2,9 @@
 // API fills in only what the signed-in role can act on or needs to know.
 
 import type { ReactNode } from "react";
-import { Link } from "react-router";
 import type { Attention as AttentionData, LowStock } from "@/api/generated/model";
 import { stampDetail, useCan, useCompany } from "@/lib";
-import { Money, Panel, Problem, Serial, Skeleton, Stamp } from "@/ui";
+import { Money, Panel, Problem, Serial, Skeleton, Stamp, TextLink } from "@/ui";
 
 interface LineProps {
   to: string;
@@ -20,12 +19,9 @@ function Line({ to, go, children, after }: LineProps) {
     <li className="border-rule px-4 py-3 not-first:border-t">
       <div className="flex items-baseline justify-between gap-4">
         <div className="min-w-0">{children}</div>
-        <Link
-          to={to}
-          className="shrink-0 font-semibold text-carbon underline decoration-carbon-soft underline-offset-4 hover:decoration-carbon"
-        >
+        <TextLink to={to} className="shrink-0">
           {go}
-        </Link>
+        </TextLink>
       </div>
       {after}
     </li>
@@ -125,14 +121,15 @@ export function Attention({ isToday, attention, loading, error, onRetry }: Atten
     if (overdue && overdue.count > 0) {
       lines.push(
         <Line key="overdue" to="/balances?overdue=1" go="Open">
-          {overdue.count} {overdue.count === 1 ? "customer has" : "customers have"} owed for over 30 days:{" "}
-          <Money value={overdue.amount} />
+          {overdue.count} {overdue.count === 1 ? "customer has" : "customers have"} owed for over{" "}
+          {overdue.after_days} days: <Money value={overdue.amount} />
         </Line>,
       );
     }
     for (const store of stores) {
       lines.push(
-        <Line key={store.id} to={`/inventory/balances?warehouse=${store.id}`} go="Open">
+        // Opens on the rows the line is about: this store's stock that is running low.
+        <Line key={store.id} to={`/inventory/balances?warehouse=${store.id}&low=1`} go="Open">
           {store.name}: {listed(store.products)} {store.products.length === 1 ? "is" : "are"} below one day's
           loading
         </Line>,

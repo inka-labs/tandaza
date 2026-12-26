@@ -1,6 +1,5 @@
 // Customer categories: the company's own way of grouping outlets (kiosk, mini mart, supermarket).
 
-import { Link } from "react-router";
 import {
   useListCustomerCategories,
   useUpdateCustomerCategory,
@@ -19,6 +18,7 @@ import {
   Page,
   Pager,
   Panel,
+  TextLink,
 } from "@/ui";
 
 export function CategoriesPage() {
@@ -53,12 +53,7 @@ export function CategoriesPage() {
       fill: true,
       cell: (category) =>
         manage ? (
-          <Link
-            to={`/customers/categories/${category.id}/edit`}
-            className="font-semibold text-carbon underline decoration-carbon-soft underline-offset-4 hover:decoration-carbon"
-          >
-            {category.name}
-          </Link>
+          <TextLink to={`/customers/categories/${category.id}/edit`}>{category.name}</TextLink>
         ) : (
           <span className="font-semibold">{category.name}</span>
         ),

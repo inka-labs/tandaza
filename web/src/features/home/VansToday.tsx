@@ -1,10 +1,9 @@
 // Each van's day: who is on it, what it has sold, and how much of its load is left. A van with
 // products running low is tinted yellow, the stores' colour, because the stores are who must act.
 
-import { Link } from "react-router";
 import type { VanToday } from "@/api/generated/model";
 import { useCan, useCompany } from "@/lib";
-import { type Column, DataTable, Empty, Money, Panel, Stamp, When } from "@/ui";
+import { type Column, DataTable, Empty, Money, Panel, Stamp, TextLink, When } from "@/ui";
 
 function StockLeft({ van }: { van: VanToday }) {
   if (van.loading_since) {
@@ -52,12 +51,9 @@ export function VansToday({ vans, loading, error, onRetry, isToday }: VansTodayP
       essential: true,
       cell: (van) =>
         can("inventory.view") ? (
-          <Link
-            to={`/inventory/balances?warehouse=${van.warehouse.id}`}
-            className="font-semibold whitespace-nowrap text-carbon underline decoration-carbon-soft underline-offset-4 hover:decoration-carbon"
-          >
+          <TextLink to={`/inventory/balances?warehouse=${van.warehouse.id}`} className="whitespace-nowrap">
             {van.warehouse.name}
-          </Link>
+          </TextLink>
         ) : (
           <span className="font-semibold whitespace-nowrap">{van.warehouse.name}</span>
         ),
@@ -106,16 +102,7 @@ export function VansToday({ vans, loading, error, onRetry, isToday }: VansTodayP
   return (
     <Panel
       title={isToday ? "Vans out today" : "Vans that day"}
-      actions={
-        can("inventory.view") ? (
-          <Link
-            to="/inventory/balances"
-            className="font-semibold text-carbon underline-offset-4 hover:underline"
-          >
-            Stock on hand
-          </Link>
-        ) : null
-      }
+      actions={can("inventory.view") ? <TextLink to="/inventory/balances">Stock on hand</TextLink> : null}
       flush
     >
       <DataTable

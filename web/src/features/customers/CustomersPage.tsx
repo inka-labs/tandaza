@@ -3,7 +3,6 @@
 // given something to say.
 
 import { keepPreviousData } from "@tanstack/react-query";
-import { Link } from "react-router";
 import { useListCustomerCategories, useListCustomers } from "@/api/generated/endpoints/customers/customers";
 import { useListRoutes } from "@/api/generated/endpoints/geography/geography";
 import type { Channel, CustomerRead } from "@/api/generated/model";
@@ -24,6 +23,7 @@ import {
   Panel,
   SearchBox,
   Select,
+  TextLink,
 } from "@/ui";
 import { CHANNELS, channelName } from "./words";
 
@@ -73,15 +73,7 @@ export function CustomersPage() {
       header: "Name",
       essential: true,
       fill: true,
-      cell: (customer) => (
-        <Link
-          to={`/customers/${customer.id}`}
-          title={customer.name}
-          className="font-semibold text-carbon underline decoration-carbon-soft underline-offset-4 hover:decoration-carbon"
-        >
-          {customer.name}
-        </Link>
-      ),
+      cell: (customer) => <TextLink to={`/customers/${customer.id}`}>{customer.name}</TextLink>,
     },
     {
       id: "code",
