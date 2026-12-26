@@ -28,10 +28,25 @@ const owing: CustomerBalanceRead = {
   code: "C0008",
   name: "Imani Wholesalers Kangemi",
   balance: "25025.56",
+  standing: "owes",
   oldest_unpaid_at: "2026-12-12T08:11:00+03:00",
   overdue: "4486.60",
   route: { id: ROUTE, name: "Kangemi" },
 };
+
+// No minus sign, yet paid ahead: a page that read the sign would call this customer an owing one.
+const ahead: CustomerBalanceRead = {
+  ...owing,
+  customer_id: "77777777-7777-4777-8777-777777777777",
+  code: "C0009",
+  name: "Wema Traders Kasarani",
+  balance: "310.00",
+  standing: "paid_ahead",
+  overdue: "0.00",
+};
+
+// What the API says the overdue limit is: not the 30 a page might be tempted to write.
+const AFTER = 45;
 
 const balancePage = (items: CustomerBalanceRead[], total = items.length): BalancePage => ({
   items,
@@ -40,6 +55,7 @@ const balancePage = (items: CustomerBalanceRead[], total = items.length): Balanc
   offset: 0,
   // Totals the page must show as sent, though they are not the sum of the rows.
   totals: { balance: "987654.32", overdue: "1234.50", customers: total },
+  overdue_after_days: AFTER,
 });
 
 const invoice: OpenInvoiceRead = {
@@ -62,6 +78,7 @@ const invoicePage = (items: OpenInvoiceRead[]): InvoicePage => ({
   limit: 25,
   offset: 0,
   totals: { invoices: items.length, outstanding: "777.77" },
+  overdue_after_days: AFTER,
 });
 
 const line = (over: Partial<StatementLineRead>): StatementLineRead => ({
@@ -76,9 +93,14 @@ const line = (over: Partial<StatementLineRead>): StatementLineRead => ({
   ...over,
 });
 
-const statementOf = (items: StatementLineRead[], balance = "25025.56"): Statement => ({
+const statementOf = (
+  items: StatementLineRead[],
+  balance = "25025.56",
+  standing: Statement["standing"] = "owes",
+): Statement => ({
   customer,
   balance,
+  standing,
   items,
   total: items.length,
   limit: 50,
@@ -112,9 +134,6 @@ describe("customer balances", () => {
     expect(screen.getByText("1,234.50")).toBeInTheDocument();
     // Nothing is said about owing_only: the API's own default leaves out those who owe nothing.
     expect(params(api.to("GET /api/v1/balances")[0])).toEqual({ limit: "25", offset: "0" });
-    expect(
-      screen.queryByText("A negative balance means the customer has paid ahead."),
-    ).not.toBeInTheDocument();
   });
 
   it("sends what the address says, and an id only when it is one", async () => {
@@ -128,9 +147,6 @@ describe("customer balances", () => {
       limit: "25",
       offset: "25",
     });
-    expect(
-      await screen.findByText("A negative balance means the customer has paid ahead."),
-    ).toBeInTheDocument();
   });
 
   it("agrees with the front page's overdue count: overdue only, and everyone is considered", async () => {
@@ -143,6 +159,31 @@ describe("customer balances", () => {
       limit: "25",
       offset: "0",
     });
+  });
+
+  it("says in words how each customer stands from the API's standing, and explains no sign", async () => {
+    mockApi({ "GET /api/v1/balances": () => balancePage([owing, ahead]) });
+    open("/balances?all=1", VIEW);
+    const row = (await screen.findByRole("link", { name: "Wema Traders Kasarani" })).closest("tr");
+    const other = screen.getByRole("link", { name: "Imani Wholesalers Kangemi" }).closest("tr");
+    if (!row || !other) throw new Error("no rows");
+    // A narrow screen repeats the word under the balance, so it may be in the markup twice.
+    expect(within(row).getAllByText("Paid ahead").length).toBeGreaterThan(0);
+    expect(within(row).queryByText("Owes")).not.toBeInTheDocument();
+    expect(within(other).getAllByText("Owes").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/negative balance/i)).not.toBeInTheDocument();
+  });
+
+  it("uses the shared totals block, names no customer by a title, and limits the search to 100 characters", async () => {
+    mockApi({ "GET /api/v1/balances": () => balancePage([owing]) });
+    open("/balances", VIEW);
+    const link = await screen.findByRole("link", { name: "Imani Wholesalers Kangemi" });
+    expect(link).not.toHaveAttribute("title");
+    // The one look for a link, not a class of the area's own.
+    expect(link).toHaveClass("decoration-carbon-soft", "aria-[current]:font-bold");
+    const sums = screen.getByText("Customers").closest("dl");
+    expect(sums).toHaveClass("gap-x-10");
+    expect(screen.getByRole("searchbox", { name: "Search customers" })).toHaveAttribute("maxlength", "100");
   });
 
   it("puts a ticked box in the address and goes back to the first page", async () => {
@@ -211,7 +252,7 @@ describe("unpaid invoices", () => {
     // Outstanding is the API's figure; the page does not subtract.
     expect(within(row).getByText("4,486.61")).toBeInTheDocument();
     expect(within(row).getByText("4,486.00")).toBeInTheDocument();
-    expect(within(row).getAllByText("Over 30 days").length).toBeGreaterThan(0);
+    expect(within(row).getAllByText(`Over ${AFTER} days`).length).toBeGreaterThan(0);
     expect(screen.getByText("777.77")).toBeInTheDocument();
     // Without orders.view_all the order's page would answer 404, so the number is not a link.
     expect(within(row).queryByRole("link", { name: "SO-000006" })).not.toBeInTheDocument();
@@ -219,12 +260,52 @@ describe("unpaid invoices", () => {
     expect(params(api.to("GET /api/v1/balances/invoices")[0])).toEqual({ limit: "25", offset: "0" });
   });
 
+  it("marks only an overdue invoice, in words, and names the column and the filter alike", async () => {
+    const current: OpenInvoiceRead = {
+      ...invoice,
+      order_id: "66666666-6666-4666-8666-666666666666",
+      number: "SO-000007",
+      overdue: false,
+    };
+    mockApi({ "GET /api/v1/balances/invoices": () => invoicePage([invoice, current]) });
+    open("/balances/invoices", VIEW);
+    const late = (await screen.findByText("SO-000006")).closest("tr");
+    const fresh = screen.getByText("SO-000007").closest("tr");
+    if (!late || !fresh) throw new Error("no rows");
+    expect(within(late).getAllByText(`Over ${AFTER} days`).length).toBeGreaterThan(0);
+    expect(within(fresh).queryByText(`Over ${AFTER} days`)).not.toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Overdue" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Overdue only")).toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name: "Search invoices" })).toHaveAttribute("maxlength", "100");
+  });
+
   it("links the number to the order for a role that may see every order", async () => {
     mockApi({ "GET /api/v1/balances/invoices": () => invoicePage([invoice]) });
     open("/balances/invoices", [...VIEW, "orders.view_all"]);
-    expect(await screen.findByRole("link", { name: "SO-000006" })).toHaveAttribute(
-      "href",
-      `/orders/${invoice.order_id}`,
+    const link = await screen.findByRole("link", { name: "SO-000006" });
+    expect(link).toHaveAttribute("href", `/orders/${invoice.order_id}`);
+    expect(link.querySelector(".text-serial")).not.toBeNull();
+  });
+
+  it("shows no stand-in name for the chosen customer while it is read, and then the name", async () => {
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    mockApi({
+      ...find,
+      [`GET /api/v1/customers/${KANGEMI}`]: async () => {
+        await held;
+        return { ...customer, is_active: true };
+      },
+      "GET /api/v1/balances/invoices": () => invoicePage([invoice]),
+    });
+    open(`/balances/invoices?customer=${KANGEMI}`, [...VIEW, "customers.view"]);
+    await screen.findByText("SO-000006");
+    expect(screen.getByLabelText("Customer")).not.toHaveTextContent("One customer");
+    release();
+    await waitFor(() =>
+      expect(screen.getByLabelText("Customer")).toHaveTextContent("Imani Wholesalers Kangemi"),
     );
   });
 
@@ -261,6 +342,16 @@ describe("unpaid invoices", () => {
     expect(await screen.findByText("Nothing unpaid for this customer")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Show all customers" }));
     expect(router.state.location.search).toBe("");
+  });
+
+  it("does not call a search with no hits for a chosen customer 'nothing unpaid'", async () => {
+    mockApi({ ...find, "GET /api/v1/balances/invoices": () => invoicePage([]) });
+    const first = open(`/balances/invoices?customer=${KANGEMI}&q=zzz`, VIEW);
+    expect(await screen.findByText("No invoices match")).toBeInTheDocument();
+    expect(screen.queryByText("Nothing unpaid for this customer")).not.toBeInTheDocument();
+    first.unmount();
+    open(`/balances/invoices?customer=${KANGEMI}&overdue=1`, VIEW);
+    expect(await screen.findByText("No invoices match")).toBeInTheDocument();
   });
 
   it("says there are none, or that none match", async () => {
@@ -310,7 +401,8 @@ describe("a customer's statement", () => {
     // Payments arrive negative and keep their sign; each line carries the API's own running balance.
     expect(screen.getByText("-4,486.00".replace("-", "\u2212"))).toBeInTheDocument();
     expect(screen.getByText("4,486.60")).toBeInTheDocument();
-    expect(screen.queryByText("Paid ahead")).not.toBeInTheDocument();
+    expect(screen.getByText("Owes")).toBeInTheDocument();
+    expect(screen.queryByText(/Above zero/)).not.toBeInTheDocument();
   });
 
   it("tints the accounts desk's lines pink and leaves invoices white", async () => {
@@ -329,8 +421,8 @@ describe("a customer's statement", () => {
         ]),
     });
     open(`/balances/customers/${KANGEMI}`, VIEW);
-    await screen.findByText("Payment rejected, put back");
-    const rowOf = (name: string) => screen.getByText(name).closest("tr");
+    await screen.findAllByText("Payment rejected, put back");
+    const rowOf = (name: string) => screen.getAllByText(name)[0]?.closest("tr");
     expect(rowOf("Payment rejected, put back")?.className).toContain("bg-copy-pink");
     expect(rowOf("Payment")?.className).toContain("bg-copy-pink");
     expect(rowOf("Invoice")?.className).not.toContain("bg-copy-pink");
@@ -365,10 +457,28 @@ describe("a customer's statement", () => {
     );
   });
 
-  it("says in words when a customer has paid ahead, reading the sign and not the number", async () => {
-    mockApi({ [`GET ${url}`]: () => statementOf([payment], "-120.00") });
+  it.each([
+    ["120.00", "paid_ahead", "Paid ahead"],
+    ["-30.00", "owes", "Owes"],
+    ["7.00", "nothing_owed", "Nothing owed"],
+  ] as const)(
+    "says %s as %s in the API's words, whatever the sign of the figure",
+    async (balance, standing, words) => {
+      mockApi({ [`GET ${url}`]: () => statementOf([payment], balance, standing) });
+      open(`/balances/customers/${KANGEMI}`, VIEW);
+      expect(await screen.findByText(words)).toBeInTheDocument();
+      for (const other of ["Paid ahead", "Owes", "Nothing owed"]) {
+        if (other !== words) expect(screen.queryByText(other)).not.toBeInTheDocument();
+      }
+    },
+  );
+
+  it("keeps the entry's name on a phone, under the number, beside the tint", async () => {
+    mockApi({ [`GET ${url}`]: () => statementOf([payment]) });
     open(`/balances/customers/${KANGEMI}`, VIEW);
-    expect(await screen.findByText("Paid ahead")).toBeInTheDocument();
+    await screen.findByText("RC-000006");
+    // Once as a column and once folded under the document number, only one showing at any width.
+    expect(screen.getAllByText("Payment")).toHaveLength(2);
   });
 
   it("says there is nothing yet for a customer with no lines", async () => {

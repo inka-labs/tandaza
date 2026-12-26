@@ -70,9 +70,9 @@ test("the customer who owes appears with the API's balance, and the statement sh
   await row.getByRole("link", { name }).click();
   await expect(page).toHaveURL(new RegExp(`/balances/customers/${customer.id}$`));
   await expect(page.getByRole("heading", { name })).toBeVisible();
-  await expect(page.getByText("Balance now (KSh)").locator("xpath=following-sibling::dd")).toContainText(
-    written(stored.balance),
-  );
+  const now = page.getByText("Balance now (KSh)").locator("xpath=following-sibling::dd");
+  await expect(now).toContainText(written(stored.balance));
+  await expect(now).toContainText("Owes");
 
   const lines = page.getByRole("table", { name: `Statement for ${name}` });
   const sale = lines.getByRole("row").filter({ hasText: order.number });
@@ -107,12 +107,13 @@ test("filters live in the address, customers who owe nothing are left out until 
   await page.getByRole("searchbox", { name: "Search customers" }).fill(name);
   await expect(page).toHaveURL(/\?q=Settled/);
   await expect(page.getByText("No customers match")).toBeVisible();
-  await expect(page.getByText("A negative balance means the customer has paid ahead.")).toHaveCount(0);
 
   await page.getByLabel("Include customers who owe nothing").click();
   await expect(page).toHaveURL(/all=1/);
   await expect(page.getByRole("link", { name })).toBeVisible();
-  await expect(page.getByText("A negative balance means the customer has paid ahead.")).toBeVisible();
+  // Said in words by the API's standing, so no sign needs explaining.
+  await expect(page.getByRole("row").filter({ hasText: name })).toContainText("Nothing owed");
+  await expect(page.getByText(/negative balance/i)).toHaveCount(0);
 
   // The address alone is enough to open the same list.
   await page.reload();
@@ -231,6 +232,20 @@ test("a customer the API does not know is simply not found", async ({ page, sign
   await expect(page).toHaveURL(/\/balances$/);
 });
 
+test("an address with a malformed id is a page that is not found, not an error panel", async ({
+  page,
+  signIn,
+}) => {
+  await signIn("/balances/customers/abc");
+  await expect(page.getByRole("heading", { name: "Customer not found" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to customer balances" })).toHaveAttribute(
+    "href",
+    "/balances",
+  );
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
 test("the balances pages pass the accessibility checks and fit a phone", async ({
   page,
   api,
@@ -261,4 +276,55 @@ test("the balances pages pass the accessibility checks and fit a phone", async (
       `${path} is wider than a phone`,
     ).toBeLessThanOrEqual(390);
   }
+});
+
+test("choosing a route narrows the balances to that route, in the address and in the rows", async ({
+  page,
+  api,
+  trading,
+  person,
+  signIn,
+}) => {
+  const tag = randomBytes(2).toString("hex");
+  const region = await api.post<{ id: string }>("/api/v1/geography/regions", { name: `Region ${tag}` });
+  const territory = await api.post<{ id: string }>("/api/v1/geography/territories", {
+    region_id: region.id,
+    name: `Territory ${tag}`,
+  });
+  const here = await api.post<{ id: string; name: string }>("/api/v1/geography/routes", {
+    territory_id: territory.id,
+    name: `Here ${tag}`,
+  });
+  const inside = await api.post<{ id: string; name: string }>("/api/v1/customers", {
+    code: `R${randomBytes(3).toString("hex").toUpperCase()}`,
+    name: `On Route ${tag}`,
+    route_id: here.id,
+  });
+  const outside = await newCustomer(api, `Off Route ${tag}`);
+  await sell(api, trading, inside.id);
+  await sell(api, trading, outside.id);
+
+  await signIn("/balances", await person("Supervisor"));
+  const table = page.getByRole("table", { name: "Customer balances" });
+  await page.getByRole("searchbox", { name: "Search customers" }).fill(tag);
+  await expect(table.getByRole("row").filter({ hasText: outside.name })).toBeVisible();
+
+  await page.getByLabel("Route").selectOption({ label: here.name });
+  await expect(page).toHaveURL(new RegExp(`route=${here.id}`));
+  await expect(table.getByRole("row").filter({ hasText: inside.name })).toBeVisible();
+  await expect(table.getByRole("row").filter({ hasText: outside.name })).toHaveCount(0);
+});
+
+test("a customer who paid ahead is said to have, by the API's standing", async ({ page, api, signIn }) => {
+  const name = `Ahead Shop ${randomBytes(2).toString("hex")}`;
+  const customer = await newCustomer(api, name);
+  await api.post("/api/v1/payments", { customer_id: customer.id, amount: "700.00", method: "cash" });
+  const stored = await api.get<Statement>(`/api/v1/balances/customers/${customer.id}/statement`);
+  expect(stored.balance.startsWith("-")).toBe(true);
+
+  await signIn(`/balances/customers/${customer.id}`);
+  const now = page.getByText("Balance now (KSh)").locator("xpath=following-sibling::dd");
+  await expect(now).toContainText("700.00");
+  await expect(now).toContainText("Paid ahead");
+  await expect(now).not.toContainText("Owes");
 });

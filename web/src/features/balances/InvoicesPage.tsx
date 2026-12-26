@@ -2,7 +2,7 @@
 // including what is outstanding on each, is the API's.
 
 import { keepPreviousData } from "@tanstack/react-query";
-import { Link } from "react-router";
+import { useState } from "react";
 import { useListOpenInvoices } from "@/api/generated/endpoints/balances/balances";
 import { listCustomers, useReadCustomer } from "@/api/generated/endpoints/customers/customers";
 import { useListRoutes } from "@/api/generated/endpoints/geography/geography";
@@ -22,13 +22,15 @@ import {
   Pager,
   Panel,
   Picker,
+  type PickerOption,
   SearchBox,
   Select,
   Serial,
+  SerialLink,
+  TextLink,
+  Totals,
   When,
 } from "@/ui";
-import { Totals } from "./Totals";
-import { NAME_LINK, SERIAL_LINK } from "./words";
 
 const FILTERS = { q: "", route: "", customer: "", overdue: "" };
 
@@ -55,6 +57,15 @@ export function InvoicesPage() {
   const chosen = useReadCustomer(customerId ?? "", {
     query: { enabled: allowed && mayFindCustomers && !!customerId },
   });
+  // The customer the address names, shown by name; one just chosen is already known, so the picker
+  // does not fall back to its placeholder while the name is read.
+  const [picked, setPicked] = useState<PickerOption | null>(null);
+  const shown: PickerOption | null =
+    picked && picked.id === customerId
+      ? picked
+      : chosen.data && chosen.data.id === customerId
+        ? { id: chosen.data.id, label: chosen.data.name, hint: chosen.data.code }
+        : null;
   const routes = useListRoutes({ limit: 200 }, { query: { enabled: allowed && can("geography.view") } });
 
   if (!allowed) return <NoAccessPage />;
@@ -71,9 +82,7 @@ export function InvoicesPage() {
       cell: (invoice) =>
         // Without the right to see every order, the order's page answers 404 for another rep's.
         can("orders.view_all") ? (
-          <Link to={`/orders/${invoice.order_id}`} className={SERIAL_LINK}>
-            <Serial>{invoice.number}</Serial>
-          </Link>
+          <SerialLink to={`/orders/${invoice.order_id}`}>{invoice.number}</SerialLink>
         ) : (
           <Serial>{invoice.number}</Serial>
         ),
@@ -84,13 +93,7 @@ export function InvoicesPage() {
       under: "number",
       fill: true,
       cell: (invoice) => (
-        <Link
-          to={`/balances/customers/${invoice.customer_id}`}
-          title={invoice.customer_name}
-          className={NAME_LINK}
-        >
-          {invoice.customer_name}
-        </Link>
+        <TextLink to={`/balances/customers/${invoice.customer_id}`}>{invoice.customer_name}</TextLink>
       ),
     },
     { id: "date", header: "Date", cell: (invoice) => <When value={invoice.ordered_at} show="date" /> },
@@ -115,11 +118,13 @@ export function InvoicesPage() {
     },
     {
       id: "late",
-      header: "Late",
+      header: "Overdue",
       under: "outstanding",
       // In words, not a stamp: a stamp is only for an order's or a payment's status.
       cell: (invoice) =>
-        invoice.overdue ? <span className="font-semibold text-ink-red">Over 30 days</span> : null,
+        invoice.overdue ? (
+          <span className="font-semibold text-ink-red">Over {invoices.data?.overdue_after_days} days</span>
+        ) : null,
     },
   ];
 
@@ -145,9 +150,12 @@ export function InvoicesPage() {
         {mayFindCustomers ? (
           <Field label="Customer">
             <Picker
-              value={customerId ? { id: customerId, label: chosen.data?.name ?? "One customer" } : null}
-              onChange={(option) => setFilter("customer", option?.id ?? "")}
-              placeholder="Type a name or code"
+              value={shown}
+              onChange={(option) => {
+                setPicked(option);
+                setFilter("customer", option?.id ?? "");
+              }}
+              placeholder="Choose a customer"
               searchPlaceholder="Type a name or code"
               search={async (query) => {
                 const found = await listCustomers({ q: query || undefined, limit: 20 });

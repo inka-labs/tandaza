@@ -1,11 +1,10 @@
 // What each customer owes, largest debt first. One kind of thing, so the rows stay white.
 
 import { keepPreviousData } from "@tanstack/react-query";
-import { Link } from "react-router";
 import { useListBalances } from "@/api/generated/endpoints/balances/balances";
 import { useListRoutes } from "@/api/generated/endpoints/geography/geography";
 import type { CustomerBalanceRead } from "@/api/generated/model";
-import { isId, useCan, useCompany, useListParams } from "@/lib";
+import { isId, standingName, useCan, useCompany, useListParams } from "@/lib";
 import {
   Button,
   Checkbox,
@@ -21,10 +20,10 @@ import {
   Panel,
   SearchBox,
   Select,
+  TextLink,
+  Totals,
   When,
 } from "@/ui";
-import { Totals } from "./Totals";
-import { NAME_LINK } from "./words";
 
 // `all` and `overdue` are "1" when ticked. The front page links to /balances?overdue=1.
 const FILTERS = { q: "", route: "", all: "", overdue: "" };
@@ -66,11 +65,7 @@ export function BalancesPage() {
       header: "Customer",
       essential: true,
       fill: true,
-      cell: (row) => (
-        <Link to={`/balances/customers/${row.customer_id}`} title={row.name} className={NAME_LINK}>
-          {row.name}
-        </Link>
-      ),
+      cell: (row) => <TextLink to={`/balances/customers/${row.customer_id}`}>{row.name}</TextLink>,
     },
     { id: "code", header: "Code", under: "name", cell: (row) => <span className="num">{row.code}</span> },
     {
@@ -101,6 +96,8 @@ export function BalancesPage() {
       essential: true,
       cell: (row) => <Money value={row.balance} />,
     },
+    // In words, so a customer who has paid ahead is not told from one who owes by a minus sign alone.
+    { id: "standing", header: "Standing", under: "balance", cell: (row) => standingName(row.standing) },
   ];
 
   const totals = balances.data?.totals;
@@ -196,9 +193,6 @@ export function BalancesPage() {
           noun="customers"
         />
       </Panel>
-      {showAll || overdueOnly ? (
-        <p className="mt-3 text-sm text-ink-2">A negative balance means the customer has paid ahead.</p>
-      ) : null}
     </Page>
   );
 }

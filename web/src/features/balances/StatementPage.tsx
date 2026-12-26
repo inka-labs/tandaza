@@ -3,11 +3,11 @@
 // running balance come from the API.
 
 import { keepPreviousData } from "@tanstack/react-query";
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 import { useCustomerStatement } from "@/api/generated/endpoints/balances/balances";
 import type { StatementLineRead } from "@/api/generated/model";
 import { ApiError } from "@/api/http";
-import { useCan, useCompany, useListParams } from "@/lib";
+import { standingName, useCan, useCompany, useListParams } from "@/lib";
 import {
   type Column,
   DataTable,
@@ -22,10 +22,12 @@ import {
   Pager,
   Panel,
   Serial,
+  SerialLink,
   Skeleton,
+  TextLink,
   When,
 } from "@/ui";
-import { entryName, NAME_LINK, SERIAL_LINK } from "./words";
+import { entryName } from "./words";
 
 const LIST = { to: "/balances", label: "Customer balances" };
 const PAGE_SIZE = 50;
@@ -72,6 +74,8 @@ export function StatementPage() {
     {
       id: "entry",
       header: "Entry",
+      // Kept on a phone, under the number, so a payment is told from an invoice by its name and not only its tint.
+      under: "number",
       fill: true,
       cell: (line) => <span>{entryName(line.entry_type)}</span>,
     },
@@ -108,20 +112,16 @@ export function StatementPage() {
             </Fact>
             <Fact label={`Balance now (${currencyLabel})`}>
               {balance !== undefined ? <Money value={balance} className="text-xl" /> : null}
-              {/* The sign is read off the text. Whether it is zero is the API's to say, not the page's. */}
-              {balance?.startsWith("-") ? <span className="ml-2 text-sm text-ink-2">Paid ahead</span> : null}
+              {statement.data ? (
+                <span className="ml-2 text-sm text-ink-2">{standingName(statement.data.standing)}</span>
+              ) : null}
             </Fact>
             {can("customers.view") ? (
               <Fact label="Customer">
-                <Link to={`/customers/${customer.id}`} className={NAME_LINK}>
-                  Customer details
-                </Link>
+                <TextLink to={`/customers/${customer.id}`}>Customer details</TextLink>
               </Fact>
             ) : null}
           </Facts>
-          <p className="mt-3 text-sm text-ink-2">
-            Above zero, the customer owes. Below zero, they have paid ahead.
-          </p>
         </Panel>
       ) : statement.isPending ? (
         <Panel className="mb-6">
@@ -171,11 +171,5 @@ function Document({ line }: { line: StatementLineRead }) {
       : line.reference_type === "payment" && can("payments.view_all")
         ? `/payments/${line.reference_id}`
         : null;
-  return to ? (
-    <Link to={to} className={SERIAL_LINK}>
-      {serial}
-    </Link>
-  ) : (
-    serial
-  );
+  return to ? <SerialLink to={to}>{line.reference_number}</SerialLink> : serial;
 }
