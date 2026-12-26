@@ -249,7 +249,7 @@ export function WarehouseFormPage() {
               <Checkbox
                 {...form.register("is_active")}
                 label="Active"
-                hint="Untick to stop offering this warehouse on Receive and Transfer. Sales from it are refused. Its stock history stays."
+                hint="Untick to stop offering this warehouse on Receive stock and Move stock."
                 className="sm:col-span-2"
               />
             ) : null}

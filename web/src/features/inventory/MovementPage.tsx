@@ -30,12 +30,16 @@ export function MovementPage() {
   const today = todayIn(timezone);
   // The period starts with the month and ends today, until the person chooses another.
   const defaults = { q: "", warehouse: "", product: "", from: `${today.slice(0, 8)}01`, to: today };
-  const [filters, setFilter, paging] = useListParams(defaults, { pageSize: 50 });
+  // What each filter must look like to be taken from the address. A From or To that is not a day is
+  // the default, the month so far. An empty one is a date the person has cleared: it stays cleared,
+  // and the report waits until both are there.
+  const shapes = { warehouse: isId, product: isId, from: dayOrNone, to: dayOrNone };
+  const [filters, setFilter, paging] = useListParams(defaults, { pageSize: 50, shapes });
   const [searchParams, setSearchParams] = useSearchParams();
   const allowed = can("inventory.view");
 
   // Put the period in the address, so it can be linked to and a reload keeps it. A date the person
-  // has cleared is in the address as empty text, and stays cleared.
+  // has cleared is in the address as empty text, and is left as it is.
   useEffect(() => {
     if (!allowed) return;
     if (!searchParams.has("from") || !searchParams.has("to")) {
@@ -51,13 +55,13 @@ export function MovementPage() {
     }
   }, [allowed, searchParams, setSearchParams, defaults.from, defaults.to]);
 
-  const product = isId(filters.product) ? filters.product : undefined;
-  const bothDates = isDay(filters.from) && isDay(filters.to);
+  const product = filters.product || undefined;
+  const bothDates = filters.from !== "" && filters.to !== "";
   const movement = useListStockMovement(
     {
-      date_from: isDay(filters.from) ? filters.from : "",
-      date_to: isDay(filters.to) ? filters.to : "",
-      warehouse_id: isId(filters.warehouse) ? filters.warehouse : undefined,
+      date_from: filters.from,
+      date_to: filters.to,
+      warehouse_id: filters.warehouse || undefined,
       product_id: product,
       q: filters.q || undefined,
       limit: paging.limit,
@@ -193,4 +197,9 @@ export function MovementPage() {
       )}
     </Page>
   );
+}
+
+/** A day, or nothing: the shape of a date field that may be cleared. */
+function dayOrNone(text: string) {
+  return text === "" || isDay(text);
 }

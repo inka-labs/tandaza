@@ -4,8 +4,8 @@
 import { keepPreviousData } from "@tanstack/react-query";
 import { listProducts, useReadProduct } from "@/api/generated/endpoints/catalog/catalog";
 import { useListStockEntries, useListWarehouses } from "@/api/generated/endpoints/inventory/inventory";
-import { type StockEntryRead, StockEntryType, WarehouseKind } from "@/api/generated/model";
-import { isDay, isId, useCan, useListParams } from "@/lib";
+import { type StockEntryRead, StockEntryType } from "@/api/generated/model";
+import { isDay, isId, oneOf, useCan, useListParams } from "@/lib";
 import {
   Button,
   type Column,
@@ -30,25 +30,32 @@ import { ENTRY_TYPES, entryTypeName } from "./words";
 
 const FILTERS = { warehouse: "", product: "", type: "", from: "", to: "", document: "" };
 
+// What each filter must look like to be taken from the address; one that does not fit is not set.
+const SHAPES = {
+  warehouse: isId,
+  product: isId,
+  type: oneOf(ENTRY_TYPES.map((one) => one.value)),
+  from: isDay,
+  to: isDay,
+  document: isId,
+};
+
 export function EntriesPage() {
   const can = useCan();
-  const [filters, setFilter, paging] = useListParams(FILTERS, { pageSize: 50 });
+  const [filters, setFilter, paging] = useListParams(FILTERS, { pageSize: 50, shapes: SHAPES });
   const allowed = can("inventory.view");
-  const warehouse = isId(filters.warehouse) ? filters.warehouse : undefined;
-  const product = isId(filters.product) ? filters.product : undefined;
+  const warehouse = filters.warehouse || undefined;
+  const product = filters.product || undefined;
   const seeProducts = can("catalog.view");
 
   const entries = useListStockEntries(
     {
       warehouse_id: warehouse,
       product_id: product,
-      // A type the address should not hold is not sent, so the list is not refused for a link's typo.
-      entry_type: ENTRY_TYPES.some((one) => one.value === filters.type)
-        ? (filters.type as StockEntryType)
-        : undefined,
-      reference_id: isId(filters.document) ? filters.document : undefined,
-      date_from: isDay(filters.from) ? filters.from : undefined,
-      date_to: isDay(filters.to) ? filters.to : undefined,
+      entry_type: (filters.type || undefined) as StockEntryType | undefined,
+      reference_id: filters.document || undefined,
+      date_from: filters.from || undefined,
+      date_to: filters.to || undefined,
       limit: paging.limit,
       offset: paging.offset,
     },
@@ -98,14 +105,7 @@ export function EntriesPage() {
       id: "warehouse",
       header: "Warehouse",
       under: "product",
-      cell: (row) => (
-        <span>
-          {row.warehouse.name}
-          {row.warehouse.kind === WarehouseKind.van && !/van/i.test(row.warehouse.name) ? (
-            <span className="text-ink-2"> Van</span>
-          ) : null}
-        </span>
-      ),
+      cell: (row) => row.warehouse.name,
     },
     {
       id: "product",
@@ -126,9 +126,19 @@ export function EntriesPage() {
       essential: true,
       cell: (row) => <Quantity value={row.quantity} unit={row.base_unit} />,
     },
-    { id: "type", header: "Type", cell: (row) => entryTypeName(row.entry_type) },
+    // On a phone the kind of entry sits under its quantity, and a note under the product it is about:
+    // neither is dropped, because each says what the figure beside it means.
+    { id: "type", header: "Type", under: "quantity", cell: (row) => entryTypeName(row.entry_type) },
     { id: "by", header: "By", cell: (row) => row.created_by.full_name },
-    { id: "note", header: "Note", wrap: true, cell: (row) => row.note },
+    {
+      id: "note",
+      header: "Note",
+      wrap: true,
+      under: "product",
+      // The product column takes what is left; without a width of its own the note is squeezed to a
+      // few letters a line.
+      cell: (row) => (row.note ? <span className="block md:min-w-48">{row.note}</span> : null),
+    },
   ];
 
   const here = (path: string, name: string) => `${path}${warehouse ? `?${name}=${warehouse}` : ""}`;

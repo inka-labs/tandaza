@@ -4,7 +4,7 @@
 import { keepPreviousData } from "@tanstack/react-query";
 import { useListWarehouses } from "@/api/generated/endpoints/inventory/inventory";
 import { WarehouseKind, type WarehouseRead } from "@/api/generated/model";
-import { useCan, useListParams } from "@/lib";
+import { oneOf, useCan, useListParams } from "@/lib";
 import {
   Button,
   type Column,
@@ -22,23 +22,26 @@ import {
   Select,
   TextLink,
 } from "@/ui";
-import { isKind, KINDS, kindName } from "./words";
+import { KINDS, kindName } from "./words";
 
 const FILTERS = { q: "", kind: "", state: "active" };
 
 /** What the "State" filter sends as `is_active`: only active, only switched off, or both. */
 const IS_ACTIVE: Record<string, boolean | undefined> = { active: true, off: false, all: undefined };
 
+// What each filter must look like to be taken from the address; one that does not fit is not set.
+const SHAPES = { kind: oneOf(KINDS.map((one) => one.value)), state: oneOf(Object.keys(IS_ACTIVE)) };
+
 export function WarehousesPage() {
   const can = useCan();
-  const [filters, setFilter, paging] = useListParams(FILTERS, { pageSize: 50 });
+  const [filters, setFilter, paging] = useListParams(FILTERS, { pageSize: 50, shapes: SHAPES });
   const allowed = can("inventory.view");
   const manage = can("inventory.manage");
 
   const warehouses = useListWarehouses(
     {
       q: filters.q || undefined,
-      kind: isKind(filters.kind) ? filters.kind : undefined,
+      kind: (filters.kind || undefined) as WarehouseKind | undefined,
       is_active: IS_ACTIVE[filters.state],
       limit: paging.limit,
       offset: paging.offset,

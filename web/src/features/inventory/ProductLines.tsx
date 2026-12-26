@@ -166,6 +166,7 @@ export function ProductLines({
                   <Button
                     size="sm"
                     variant="quiet"
+                    className="-ml-3"
                     disabled={disabled}
                     onClick={() => onRemove(index)}
                     about={line.product?.name ?? `product ${number}`}
@@ -180,7 +181,7 @@ export function ProductLines({
         );
       })}
       <div className="border-t border-rule pt-4">
-        <Button size="sm" variant="quiet" onClick={onAdd} disabled={disabled}>
+        <Button size="sm" variant="quiet" className="-ml-3" onClick={onAdd} disabled={disabled}>
           Add a product
         </Button>
       </div>

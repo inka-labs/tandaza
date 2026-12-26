@@ -345,9 +345,62 @@ test("the movement report keeps its period in the address and agrees with stock 
     .filter({ hasText: trading.product.name });
   await expect(held).toContainText(closing.replace(/\s*packets?$/, ""));
 
-  await page.goto(`/inventory/movement?from=2000-01-01&warehouse=${trading.store.id}`);
-  await page.getByLabel("From").fill("");
-  await expect(page.getByText("Choose both dates to see the movement.")).toBeVisible();
+  // A From that is not a day is the month so far, and the report is still there.
+  await page.goto(`/inventory/movement?from=zzz&to=qq&warehouse=${trading.store.id}`);
+  await expect(page.getByRole("textbox", { name: "From" })).toHaveValue(/^\d{4}-\d{2}-01$/);
+  await expect(page.getByRole("textbox", { name: "To" })).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
+  await expect(page.getByText("Choose both dates to see the movement.")).toHaveCount(0);
+  await expect(page.getByRole("table", { name: /^Stock movement from \d{4}-\d{2}-01/ })).toBeVisible();
+});
+
+test("a long note on the statement keeps its words whole on a wide screen, and is not dropped on a phone", async ({
+  page,
+  api,
+  trading,
+  person,
+  signIn,
+}) => {
+  await api.post("/api/v1/inventory/receipts", {
+    id: crypto.randomUUID(),
+    warehouse_id: trading.store.id,
+    note: "Opening delivery from the Kisumu depot, signed for by the night clerk",
+    lines: [{ product_id: trading.product.id, quantity: "3" }],
+  });
+  await signIn(`/inventory/entries?warehouse=${trading.store.id}&type=receipt`, await person("Storekeeper"));
+  // The note is in the page twice, as a column and as a line under the product; one shows at a time.
+  const note = page
+    .getByRole("table", { name: "Stock statement" })
+    .getByText(/^Opening delivery from/)
+    .filter({ visible: true });
+  await expect(note).toHaveCount(1);
+  // As a column: wide enough for the longest word on one line, so no word is broken in two.
+  expect((await note.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(150);
+
+  // On a phone it moves under the product it is about. It is all still there, and the kind of entry
+  // sits under the quantity; the page is no wider than the screen.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(note).toHaveCount(1);
+  await expect(note).toContainText("signed for by the night clerk");
+  const row = page.getByRole("row").filter({ hasText: "signed for by the night clerk" });
+  await expect(row.getByText("Delivery", { exact: true }).filter({ visible: true })).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("the lines of a delivery start at the left edge of the fields above them", async ({
+  page,
+  trading,
+  person,
+  signIn,
+}) => {
+  await signIn(`/inventory/receive?warehouse=${trading.store.id}`, await person("Storekeeper"));
+  const add = page.getByRole("button", { name: "Add a product" });
+  await add.click();
+  const edge = (await page.getByLabel("Product 1").first().boundingBox())?.x ?? 0;
+  const remove = page.getByRole("button", { name: "Remove product 1" });
+  // A quiet button has 12px of padding round its words; it is pulled left by that much, so the words
+  // start where the fields do.
+  expect(Math.abs(((await add.boundingBox())?.x ?? 0) + 12 - edge)).toBeLessThanOrEqual(1);
+  expect(Math.abs(((await remove.boundingBox())?.x ?? 0) + 12 - edge)).toBeLessThanOrEqual(1);
 });
 
 test("a delivery whose answer was lost is recorded once however often it is sent again", async ({

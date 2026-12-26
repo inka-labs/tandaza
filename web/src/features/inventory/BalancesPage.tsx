@@ -4,7 +4,7 @@
 import { keepPreviousData } from "@tanstack/react-query";
 import { useListStockBalances, useListWarehouses } from "@/api/generated/endpoints/inventory/inventory";
 import type { StockBalanceRead } from "@/api/generated/model";
-import { isId, useCan, useListParams } from "@/lib";
+import { isId, oneOf, useCan, useListParams } from "@/lib";
 import {
   Button,
   Checkbox,
@@ -26,12 +26,15 @@ import {
 
 const FILTERS = { q: "", warehouse: "", zero: "", low: "", product: "" };
 
+// What each filter must look like to be taken from the address; one that does not fit is not set.
+const SHAPES = { warehouse: isId, product: isId, zero: oneOf(["1"]), low: oneOf(["1"]) };
+
 export function BalancesPage() {
   const can = useCan();
-  const [filters, setFilter, paging] = useListParams(FILTERS, { pageSize: 50 });
+  const [filters, setFilter, paging] = useListParams(FILTERS, { pageSize: 50, shapes: SHAPES });
   const allowed = can("inventory.view");
-  const warehouse = isId(filters.warehouse) ? filters.warehouse : undefined;
-  const product = isId(filters.product) ? filters.product : undefined;
+  const warehouse = filters.warehouse || undefined;
+  const product = filters.product || undefined;
 
   const balances = useListStockBalances(
     {
@@ -169,10 +172,7 @@ export function BalancesPage() {
           </Button>
         ) : null}
         {filtered ? (
-          <Button
-            variant="quiet"
-            onClick={() => setFilter({ q: "", warehouse: "", zero: "", low: "", product: "" })}
-          >
+          <Button variant="quiet" onClick={() => setFilter({ ...FILTERS })}>
             Clear filters
           </Button>
         ) : null}
