@@ -167,6 +167,28 @@ describe("adding a customer", () => {
     expect(router.state.location.pathname).toBe("/customers/new");
   });
 
+  it("asks again for the choices that could not be read, without reloading the page", async () => {
+    let fail = true;
+    const api = mockApi({
+      ...lookups,
+      "GET /api/v1/geography/routes": () =>
+        fail
+          ? refusal(500, "server_error", "The server had a problem.")
+          : lookups["GET /api/v1/geography/routes"](),
+    });
+    const { session } = open("/customers/new", MANAGE);
+
+    expect(await screen.findByText("The server had a problem.")).toBeInTheDocument();
+    fail = false;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    // The form opens with its choices, and only what failed was asked for again.
+    expect(await screen.findByRole("option", { name: "Buruburu" })).toBeInTheDocument();
+    expect(api.to("GET /api/v1/geography/routes")).toHaveLength(2);
+    expect(api.to("GET /api/v1/customer-categories")).toHaveLength(1);
+    expect(session.reload).not.toHaveBeenCalled();
+  });
+
   it("is a page a role without the permission cannot open", async () => {
     const api = mockApi({});
     open("/customers/new", VIEW);

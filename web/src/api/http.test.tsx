@@ -104,6 +104,22 @@ describe("the generated hooks, through http", () => {
   });
 });
 
+describe("an error from the API", () => {
+  const answered = (status: number) => new ApiError(status, "any", "Any sentence.", [], null);
+
+  it("is a refusal when the API understood the request and said no", () => {
+    for (const status of [400, 401, 403, 404, 409, 422, 499])
+      expect(answered(status).refused, `${status}`).toBe(true);
+  });
+
+  it("is not one when the server fell over, could not be reached, or said not now", () => {
+    // 408 took too long, 425 came too early, 429 was one too many: asking again is the thing to do.
+    for (const status of [0, 399, 408, 425, 429, 500, 502, 503]) {
+      expect(answered(status).refused, `${status}`).toBe(false);
+    }
+  });
+});
+
 describe("http", () => {
   it("returns undefined for an answer with no content", async () => {
     mockApi({ "DELETE /api/v1/anything": () => undefined });

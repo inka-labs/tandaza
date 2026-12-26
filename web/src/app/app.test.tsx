@@ -138,6 +138,28 @@ describe("someone with a sign-in saved in this browser", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows in the bar's search box only what the results page is searching for", async () => {
+    saved();
+    const api = mockApi({
+      "POST /api/v1/auth/refresh": () => token,
+      "GET /api/v1/auth/me": () => me,
+      "GET /api/v1/auth/navigation": () => who.navigation,
+    });
+    const bar = () => screen.getByRole("searchbox", { name: "Search orders, customers and products" });
+
+    // A text in the address that is longer than the API takes is no search: the page says so by
+    // asking for nothing, and the bar's box does not hold what nobody is searching for.
+    const first = open(`/search?q=${"z".repeat(150)}`);
+    expect(await screen.findByRole("heading", { level: 1, name: "Search" })).toBeInTheDocument();
+    expect(bar()).toHaveValue("");
+
+    // Nor spaces alone.
+    await first.navigate("/search?q=%20%20");
+    await waitFor(() => expect(first.state.location.search).toBe("?q=%20%20"));
+    expect(bar()).toHaveValue("");
+    expect(api.calls.filter((call) => call.url.searchParams.has("q"))).toHaveLength(0);
+  });
+
   it("gets the sign-in page when the saved sign-in has run out", async () => {
     saved();
     mockApi({ "POST /api/v1/auth/refresh": () => refusal(401, "session_expired", "Please sign in again.") });

@@ -1,7 +1,7 @@
 // The smaller building blocks: links, refusals and notices, the figures that close a document, the
 // picker, and what a button repeated on every row is called.
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { createMemoryRouter, useLocation } from "react-router";
@@ -288,93 +288,188 @@ describe("something that could not be loaded", () => {
   });
 });
 
-/** A document with a decision to make, which is made (or found already made) when Confirm is pressed. */
-function Deciding({ afterwards }: { afterwards: "confirmed" | "refused" | "kept" }) {
+type Afterwards = "confirmed" | "confirmed a moment later" | "refused" | "kept";
+
+/**
+ * A document with a decision to make, which is made (or found already made) when Confirm is pressed.
+ * The dialog's own button takes the focus as it appears, as the payment decision's does.
+ */
+function Deciding({
+  afterwards,
+  mounted = "always",
+}: {
+  afterwards: Afterwards;
+  mounted?: "always" | "while open";
+}) {
   const [status, setStatus] = useState<"draft" | "confirmed">("draft");
   const [asking, setAsking] = useState(false);
   const [refusal, setRefusal] = useState<ApiError | null>(null);
   const draft = status === "draft";
+  const dialog = (
+    <Dialog
+      open={asking}
+      onOpenChange={setAsking}
+      title="Confirm SO-000127?"
+      description="This takes the goods off the van."
+      possible={draft}
+      footer={
+        <>
+          <Button
+            variant="primary"
+            autoFocus
+            onClick={() => {
+              if (afterwards === "kept") return setAsking(false);
+              // Someone else confirmed it first: the API refuses, and the order is read again.
+              if (afterwards === "refused") {
+                setRefusal(new ApiError(409, "wrong_status", "This order is already confirmed.", [], null));
+                return setStatus("confirmed");
+              }
+              setAsking(false);
+              // The dialog closes on the API's answer; the order on the page is read again after it.
+              if (afterwards === "confirmed") setStatus("confirmed");
+              else window.setTimeout(() => setStatus("confirmed"), 30);
+            }}
+          >
+            Confirm
+          </Button>
+          <Button variant="quiet" onClick={() => setAsking(false)}>
+            Keep as draft
+          </Button>
+        </>
+      }
+    >
+      <Refusal error={refusal} />
+    </Dialog>
+  );
   return (
     <Page
       title="Order SO-000127"
       actions={draft ? <Button onClick={() => setAsking(true)}>Confirm order</Button> : null}
     >
       <p>{draft ? "Draft" : "Confirmed"}</p>
-      <Dialog
-        open={asking}
-        onOpenChange={setAsking}
-        title="Confirm SO-000127?"
-        possible={draft}
-        footer={
-          <>
-            <Button
-              variant="primary"
-              onClick={() => {
-                if (afterwards === "kept") return setAsking(false);
-                // Someone else confirmed it first: the API refuses, and the order is read again.
-                if (afterwards === "refused") {
-                  setRefusal(new ApiError(409, "wrong_status", "This order is already confirmed.", [], null));
-                  return setStatus("confirmed");
-                }
-                setStatus("confirmed");
-                setAsking(false);
-              }}
-            >
-              Confirm
-            </Button>
-            <Button variant="quiet" onClick={() => setAsking(false)}>
-              Keep as draft
-            </Button>
-          </>
-        }
-      >
-        <Refusal error={refusal} />
-      </Dialog>
+      {mounted === "always" || asking ? dialog : null}
     </Page>
   );
 }
 
 describe("a dialog", () => {
-  const open = async (afterwards: "confirmed" | "refused" | "kept") => {
-    at(<Deciding afterwards={afterwards} />);
+  const open = async (afterwards: Afterwards, mounted: "always" | "while open" = "always") => {
+    at(<Deciding afterwards={afterwards} mounted={mounted} />);
     await userEvent.click(screen.getByRole("button", { name: "Confirm order" }));
     return within(await screen.findByRole("dialog", { name: "Confirm SO-000127?" }));
   };
+  const heading = () => screen.getByRole("heading", { level: 1, name: "Order SO-000127" });
 
-  it("offers its action, a way to keep things as they are, and a way out", async () => {
+  it("offers its action, a way to keep things as they are, and a way out, and says what will happen", async () => {
     const dialog = await open("kept");
     expect(dialog.getAllByRole("button").map((button) => button.textContent || button.ariaLabel)).toEqual([
       "Close",
       "Confirm",
       "Keep as draft",
     ]);
+    expect(screen.getByRole("dialog")).toHaveAccessibleDescription("This takes the goods off the van.");
   });
 
   it("withdraws an action that can no longer be taken, and keeps what the API said about it", async () => {
     const dialog = await open("refused");
     await userEvent.click(dialog.getByRole("button", { name: "Confirm" }));
 
-    // Still open, with the refusal to read; the action that would only be refused again is gone.
+    // Still open, with the refusal to read; the action that would only be refused again is gone,
+    // and so is the sentence that said what it would do.
     expect(dialog.getByRole("alert")).toHaveTextContent("This order is already confirmed.");
     expect(dialog.getAllByRole("button").map((button) => button.textContent)).toEqual(["Close"]);
+    expect(dialog.queryByText("This takes the goods off the van.")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog")).not.toHaveAttribute("aria-describedby");
+    // The button that was pressed has gone from under the keyboard, which stays inside the dialog:
+    // the page behind does not take it to its heading while a dialog is open.
+    await new Promise((resolve) => window.setTimeout(resolve, 150));
+    expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
 
     await userEvent.click(dialog.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // The button that opened it went when the order was read again: the heading has the keyboard.
+    await waitFor(() => expect(heading()).toHaveFocus());
   });
 
-  it("gives the keyboard back to the button that opened it", async () => {
-    const dialog = await open("kept");
-    await userEvent.click(dialog.getByRole("button", { name: "Keep as draft" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm order" })).toHaveFocus());
-  });
+  it.each(["always", "while open"] as const)(
+    "gives the keyboard back to the button that opened it, not to its own button that took it (%s mounted)",
+    async (mounted) => {
+      const dialog = await open("kept", mounted);
+      expect(dialog.getByRole("button", { name: "Confirm" })).toHaveFocus();
+      await userEvent.click(dialog.getByRole("button", { name: "Keep as draft" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Confirm order" })).toHaveFocus());
+    },
+  );
 
   it("gives the keyboard to the page's heading when that button is gone", async () => {
     const dialog = await open("confirmed");
     await userEvent.click(dialog.getByRole("button", { name: "Confirm" }));
     expect(screen.queryByRole("button", { name: "Confirm order" })).not.toBeInTheDocument();
+    await waitFor(() => expect(heading()).toHaveFocus());
+  });
+
+  it("gives it to the heading too when that button goes a moment after the dialog has closed", async () => {
+    const dialog = await open("confirmed a moment later");
+    await userEvent.click(dialog.getByRole("button", { name: "Confirm" }));
+    // First back to the button, which is still there; then the order is read again and it goes.
     await waitFor(() =>
-      expect(screen.getByRole("heading", { level: 1, name: "Order SO-000127" })).toHaveFocus(),
+      expect(screen.queryByRole("button", { name: "Confirm order" })).not.toBeInTheDocument(),
     );
+    await waitFor(() => expect(heading()).toHaveFocus());
+  });
+});
+
+/** A list whose rows can be removed, each by its own button. */
+function Removing() {
+  const [rows, setRows] = useState(["Kiosk", "Mini Mart"]);
+  return (
+    <Page title="Categories">
+      {rows.map((row) => (
+        <p key={row}>
+          {row}{" "}
+          <Button about={row} onClick={() => setRows((now) => now.filter((one) => one !== row))}>
+            Remove
+          </Button>
+        </p>
+      ))}
+      <Button>Add category</Button>
+    </Page>
+  );
+}
+
+describe("the keyboard on a page", () => {
+  const heading = () => screen.getByRole("heading", { level: 1, name: "Categories" });
+
+  it("goes to the heading when the control that had it leaves the page", async () => {
+    at(<Removing />);
+    await userEvent.click(screen.getByRole("button", { name: "Remove Kiosk" }));
+    expect(screen.queryByRole("button", { name: "Remove Kiosk" })).not.toBeInTheDocument();
+    await waitFor(() => expect(heading()).toHaveFocus());
+  });
+
+  it("stays where it is when something else leaves the page", async () => {
+    at(<Removing />);
+    await userEvent.click(screen.getByRole("button", { name: "Remove Kiosk" }));
+    await waitFor(() => expect(heading()).toHaveFocus());
+    // Now on Add category, while the other row goes by some other hand: nothing moves the keyboard.
+    screen.getByRole("button", { name: "Add category" }).focus();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Mini Mart" }));
+    expect(screen.queryByRole("button", { name: "Remove Mini Mart" })).not.toBeInTheDocument();
+    await new Promise((resolve) => window.setTimeout(resolve, 150));
+    expect(screen.getByRole("button", { name: "Add category" })).toHaveFocus();
+  });
+
+  it("is not taken from someone who put it nowhere themselves", async () => {
+    at(<Removing />);
+    // A click on the bare page leaves the keyboard on nothing, by the person's own doing. A row
+    // going after that is no reason to move it: the control that last had it is still there.
+    const add = screen.getByRole("button", { name: "Add category" });
+    add.focus();
+    add.blur();
+    expect(document.body).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Kiosk" }));
+    await new Promise((resolve) => window.setTimeout(resolve, 150));
+    expect(document.body).toHaveFocus();
   });
 });
 

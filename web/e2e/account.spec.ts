@@ -115,6 +115,42 @@ test("the account page is reached from the person's menu and belongs to no secti
   await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
 });
 
+test("the person's menu stays inside a phone's screen, with a margin on both sides, however long the name", async ({
+  page,
+  api,
+  company,
+  signIn,
+}) => {
+  const tag = unique();
+  const mine = {
+    email: `long${tag}@${company.slug}.example.com`,
+    password: `Pw-${randomBytes(8).toString("hex")}`,
+    fullName: `Wanjiru Nyambura Kamau-Otieno of the Kilimanjaro Highlands Depot ${tag}`,
+  };
+  await api.post("/api/v1/users", {
+    email: mine.email,
+    full_name: mine.fullName,
+    password: mine.password,
+    role_id: await roleId(api, "Sales Rep"),
+  });
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    await signIn("/", mine);
+    await page
+      .getByRole("banner")
+      .getByRole("button", { name: /Wanjiru Nyambura/ })
+      .click();
+    const menu = page.getByRole("menu");
+    // The whole name, on as many lines as it needs.
+    await expect(menu).toContainText(mine.fullName);
+    const box = await menu.boundingBox();
+    if (!box) throw new Error("The menu has no box");
+    expect(box.x).toBeGreaterThanOrEqual(8);
+    expect(box.x + box.width).toBeLessThanOrEqual(width - 8);
+    await page.keyboard.press("Escape");
+  }
+});
+
 test("the account page fits a phone", async ({ page, signIn, expectAccessible }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn("/account");

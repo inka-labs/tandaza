@@ -9,7 +9,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { createMemoryRouter } from "react-router";
+import { createMemoryRouter, parsePath } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { vi } from "vitest";
 import type { NavSection, Permission } from "@/api/generated/model";
@@ -134,6 +134,13 @@ interface RenderPageOptions {
   route?: string;
   /** What the signed-in role holds, e.g. ["customers.view", "customers.manage"]. Default: nothing. */
   permissions?: readonly string[];
+  /**
+   * What the address is opened with besides itself, as a link gives it and the address bar does not:
+   * `state: { from: "/payments?status=pending" }` for a page that leads back to where it was opened from.
+   */
+  state?: unknown;
+  /** The currency the company keeps its books in, as its ISO code. Default "KES". */
+  currency?: string;
 }
 
 /**
@@ -143,7 +150,7 @@ interface RenderPageOptions {
  */
 export function renderPage(
   page: ReactElement,
-  { path = "/", route = "*", permissions = [] }: RenderPageOptions = {},
+  { path = "/", route = "*", permissions = [], state, currency }: RenderPageOptions = {},
 ) {
   setAccessToken("test-token");
   // The app's own client, so a saved change marks what was fetched out of date here as it does there;
@@ -156,9 +163,12 @@ export function renderPage(
       { path: route, element: page },
       { path: "*", element: <p>Some other page</p> },
     ],
-    { initialEntries: [path] },
+    { initialEntries: [state === undefined ? path : { ...parsePath(path), state }] },
   );
-  const session = sessionValue(makeSession(permissions));
+  const signedIn = makeSession(permissions);
+  const session = sessionValue(
+    currency ? { ...signedIn, tenant: { ...signedIn.tenant, currency } } : signedIn,
+  );
   const view = render(
     <QueryClientProvider client={queryClient}>
       <SessionContext value={session}>

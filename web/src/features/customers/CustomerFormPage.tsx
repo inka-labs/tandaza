@@ -113,8 +113,10 @@ export function CustomerFormPage() {
   const categories = useListCustomerCategories({ limit: 200 }, { query: { enabled: allowed } });
   // Routes and price lists belong to other areas. A role that may not see them does not get the field,
   // and what the customer already has there is left untouched.
-  const routes = useListRoutes({ limit: 200 }, { query: { enabled: allowed && can("geography.view") } });
-  const priceLists = useListPriceLists(undefined, { query: { enabled: allowed && can("catalog.view") } });
+  const seesRoutes = can("geography.view");
+  const seesPriceLists = can("catalog.view");
+  const routes = useListRoutes({ limit: 200 }, { query: { enabled: allowed && seesRoutes } });
+  const priceLists = useListPriceLists(undefined, { query: { enabled: allowed && seesPriceLists } });
 
   const create = useCreateCustomer();
   const update = useUpdateCustomer();
@@ -138,10 +140,8 @@ export function CustomerFormPage() {
   const title = editing ? "Edit customer" : "Add customer";
 
   // The choices must be on screen before the form is, or a select would show its first option in
-  // place of the customer's own.
-  const lists = [categories, routes, priceLists].filter(
-    (query) => query.fetchStatus !== "idle" || query.data,
-  );
+  // place of the customer's own. Only the lists this role is asked for: the others never arrive.
+  const lists = [categories, ...(seesRoutes ? [routes] : []), ...(seesPriceLists ? [priceLists] : [])];
   const waiting = (editing && customer.isPending) || lists.some((query) => query.isPending);
   const failed = (editing ? customer.error : null) ?? lists.find((query) => query.error)?.error;
   if (failed || waiting) {
@@ -149,7 +149,14 @@ export function CustomerFormPage() {
       <Page title={title} width="form" back={back}>
         <Panel>
           {failed ? (
-            <Problem error={failed} onRetry={() => window.location.reload()} />
+            <Problem
+              error={failed}
+              onRetry={() => {
+                for (const query of editing ? [customer, ...lists] : lists) {
+                  if (query.error) void query.refetch();
+                }
+              }}
+            />
           ) : (
             <div className="flex flex-col gap-5" role="status" aria-label="Loading the form">
               <Skeleton className="h-10 w-full" />

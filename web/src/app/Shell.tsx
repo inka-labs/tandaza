@@ -4,11 +4,11 @@
 
 import { ChevronDown, Menu as MenuIcon, Search, X } from "lucide-react";
 import { Dialog as Sheet } from "radix-ui";
-import { type FormEvent, Suspense, useEffect, useId, useState } from "react";
+import { type FormEvent, Suspense, useEffect, useId, useRef, useState } from "react";
 import { Link, Outlet, ScrollRestoration, useLocation, useNavigate, useSearchParams } from "react-router";
-import type { NavSection } from "@/api/generated/model";
+import type { NavItem, NavSection } from "@/api/generated/model";
 import { locate, type Place } from "@/app/navigation";
-import { SEARCH_LENGTH, useCan, useSession, useSessionContext } from "@/lib";
+import { SEARCH_LENGTH, searchFromParam, useCan, useSession, useSessionContext } from "@/lib";
 import { cn, LinkButton, Menu, notify, Skeleton } from "@/ui";
 
 /** The same width and gutters as <Page>, so the bar lines up with what is under it. */
@@ -70,27 +70,7 @@ export function Shell() {
       </header>
 
       {place.section && place.section.items.length > 1 ? (
-        <nav aria-label={`${place.section.label} pages`} className="border-b border-rule bg-page">
-          <div className={WIDTH}>
-            <ul className="-mx-2.5 flex gap-1 overflow-x-auto">
-              {place.section.items.map((item) => (
-                <li key={item.key} className="shrink-0">
-                  <Link
-                    to={item.path}
-                    aria-current={item === place.item ? "page" : undefined}
-                    className={cn(
-                      "flex h-11 items-center border-b-2 border-transparent px-2.5 font-semibold text-ink-2 no-underline",
-                      "-outline-offset-2 transition-colors duration-150 ease-out hover:text-ink",
-                      "aria-[current]:border-carbon aria-[current]:text-ink",
-                    )}
-                  >
-                    {item.label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </nav>
+        <SectionPages section={place.section} current={place.item} />
       ) : null}
 
       <main id="page" tabIndex={-1} className="flex-1 focus:outline-none">
@@ -100,6 +80,41 @@ export function Shell() {
       </main>
       <ScrollRestoration />
     </div>
+  );
+}
+
+/** The pages of the section in view, as a row of tabs under the bar. */
+function SectionPages({ section, current }: { section: NavSection; current: NavItem | null }) {
+  const inView = useRef<HTMLAnchorElement>(null);
+  // On a phone a section's tabs can be wider than the screen, and the row scrolls sideways. The tab
+  // of the page in view is brought into it, so the one name that says where the person is is whole.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: run again when the page in view changes, which is what moves the tab.
+  useEffect(() => {
+    inView.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [current]);
+  return (
+    <nav aria-label={`${section.label} pages`} className="border-b border-rule bg-page">
+      <div className={WIDTH}>
+        <ul className="-mx-2.5 flex gap-1 overflow-x-auto">
+          {section.items.map((item) => (
+            <li key={item.key} className="shrink-0">
+              <Link
+                ref={item === current ? inView : undefined}
+                to={item.path}
+                aria-current={item === current ? "page" : undefined}
+                className={cn(
+                  "flex h-11 items-center border-b-2 border-transparent px-2.5 font-semibold text-ink-2 no-underline",
+                  "-outline-offset-2 transition-colors duration-150 ease-out hover:text-ink",
+                  "aria-[current]:border-carbon aria-[current]:text-ink",
+                )}
+              >
+                {item.label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </nav>
   );
 }
 
@@ -137,7 +152,9 @@ function SearchForm({ tone, className, onSent }: SearchFormProps) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [params] = useSearchParams();
-  const shown = pathname === "/search" ? (params.get("q") ?? "") : "";
+  // What the results page is searching for, read as that page reads it: a text in the address that
+  // is longer than the API takes is no search, there and here.
+  const shown = pathname === "/search" ? searchFromParam(params.get("q")).trim() : "";
   const [text, setText] = useState(shown);
 
   // On the results page the box shows what was searched for; anywhere else it starts empty.

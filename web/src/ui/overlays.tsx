@@ -14,7 +14,7 @@ interface DialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
-  /** A sentence under the title saying what will happen. */
+  /** A sentence under the title saying what will happen. Not shown once the decision is not `possible`. */
   description?: Content;
   /** The buttons: the action first, then the way out. */
   footer?: Content;
@@ -43,25 +43,32 @@ export function Dialog({
   possible = true,
   children,
 }: DialogProps) {
-  // What had the focus when the dialog opened, which is where it goes back to.
-  const opener = useRef<Element | null>(null);
+  // What had the keyboard when the dialog opened, which is where it goes back to. Noted as `open`
+  // turns true (or as a dialog that is only ever mounted open is first drawn), which is before
+  // anything inside the dialog exists: a button in it that takes the focus as it appears
+  // (autoFocus) must not be mistaken for the one that opened it.
+  const [wasOpen, setWasOpen] = useState(open);
+  const [opener, setOpener] = useState<Element | null>(() => (open ? document.activeElement : null));
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setOpener(document.activeElement);
+  }
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
         <RadixDialog.Overlay className="fixed inset-0 z-40 bg-carbon-deep/45" />
         <RadixDialog.Content
-          onOpenAutoFocus={() => {
-            opener.current = document.activeElement;
-          }}
           // Done by hand. Radix gives the focus back to its own trigger, and a dialog here is opened
-          // by a button of the page's. That button is often gone once the decision is made (a
-          // confirmed order has no Confirm button): the focus then goes to the page's heading, so the
-          // keyboard and a screen reader are never left nowhere.
+          // by a button of the page's. If that button is already gone, the focus goes to the page's
+          // heading. If it goes a moment later, when the record is read again (a confirmed order has
+          // no Confirm button), <Page> sees the keyboard left on nothing and takes it to the heading.
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            const back = opener.current;
-            if (back instanceof HTMLElement && back.isConnected && !back.matches(":disabled")) back.focus();
-            else document.querySelector<HTMLElement>("h1[tabindex='-1']")?.focus({ preventScroll: true });
+            if (opener instanceof HTMLElement && opener.isConnected && !opener.matches(":disabled")) {
+              opener.focus();
+            } else {
+              document.querySelector<HTMLElement>("h1[tabindex='-1']")?.focus({ preventScroll: true });
+            }
           }}
           className={cn(
             "fixed top-1/2 left-1/2 z-50 w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2",
@@ -71,7 +78,9 @@ export function Dialog({
           <div className="mb-4 flex items-start justify-between gap-4">
             <div>
               <RadixDialog.Title className="text-xl font-bold">{title}</RadixDialog.Title>
-              {description ? (
+              {/* It says what the decision will do. With the decision gone it would only contradict
+                  the refusal under it. */}
+              {description && possible ? (
                 <RadixDialog.Description className="mt-1 text-ink-2">{description}</RadixDialog.Description>
               ) : null}
             </div>

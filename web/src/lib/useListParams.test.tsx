@@ -1,5 +1,6 @@
 import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { isDay, isId, oneOf } from "@/lib/forms";
 import { useListParams } from "@/lib/useListParams";
@@ -107,6 +108,35 @@ function Checked() {
   );
 }
 
+/** A list on which "All statuses" is a choice, and whose shape forgot to say so. */
+function Forgetful() {
+  const [filters, setFilter] = useListParams(
+    { status: "confirmed" },
+    { shapes: { status: oneOf(["draft", "confirmed"]) } },
+  );
+  const [said, setSaid] = useState("");
+  return (
+    <div>
+      <p data-testid="state">{JSON.stringify({ ...filters, said })}</p>
+      <button
+        type="button"
+        onClick={() => {
+          try {
+            setFilter("status", "");
+          } catch (error) {
+            setSaid((error as Error).message);
+          }
+        }}
+      >
+        all statuses
+      </button>
+      <button type="button" onClick={() => setFilter("status", "confirmed")}>
+        confirmed only
+      </button>
+    </div>
+  );
+}
+
 describe("what a list reads from the address is checked for shape", () => {
   it("takes every value that fits", () => {
     renderPage(<Checked />, {
@@ -140,6 +170,16 @@ describe("what a list reads from the address is checked for shape", () => {
   it("treats a search longer than that as no search", () => {
     renderPage(<List />, { path: `/orders?q=${"x".repeat(101)}` });
     expect(state()).toMatchObject({ q: "" });
+  });
+
+  it("refuses to set a value its own shape would not take, which would come back as the default", async () => {
+    const { router } = renderPage(<Forgetful />, { path: "/orders?status=draft" });
+    await userEvent.click(screen.getByRole("button", { name: "all statuses" }));
+    expect(state().said).toMatch(/not a value the shape of the "status" filter takes/);
+    expect(router.state.location.search).toBe("?status=draft");
+    // The default is always a value the page may set, whatever the shape says of it.
+    await userEvent.click(screen.getByRole("button", { name: "confirmed only" }));
+    expect(router.state.location.search).toBe("");
   });
 
   it("clears what did not fit out of the address at the next change, and keeps what did", async () => {

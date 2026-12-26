@@ -75,6 +75,16 @@ export interface ListOptions<Filters> {
  * as not set, everywhere: the filter has its default, so it is not sent, not shown in its field and
  * not counted as chosen, and the list shows unfiltered instead of an error about a value nobody
  * typed. It leaves the address at the next change of a filter.
+ *
+ * Three things to know about shapes:
+ * - A shape must take every value the page itself sets, the empty one included when empty is a choice
+ *   ("All statuses" where the default is "confirmed", a date the person has cleared):
+ *   `oneOf(["", "draft", "confirmed"])`, `(text) => text === "" || isDay(text)`. `setFilter` throws
+ *   on a value its own shape would not take, because it would be read back as the default.
+ * - Each filter is checked on its own. A From later than the To is two good days; the API says what
+ *   it makes of the pair.
+ * - The defaults and the shapes are read once, when the list opens. They must not depend on anything
+ *   that changes while it is open.
  */
 export function useListParams<Filters extends Record<string, string>>(
   defaults: Filters,
@@ -107,6 +117,12 @@ export function useListParams<Filters extends Record<string, string>>(
     (nameOrChanges: string | Partial<Filters>, value?: string) => {
       const changes: Record<string, string | undefined> =
         typeof nameOrChanges === "string" ? { [nameOrChanges]: value ?? "" } : nameOrChanges;
+      for (const [name, text] of Object.entries(changes)) {
+        if (text === undefined || text === fixed[name] || fits(name, text)) continue;
+        throw new Error(
+          `useListParams: "${text}" is not a value the shape of the "${name}" filter takes, so it would be read back as the default. A shape must take every value the page sets, the empty one included when it is a choice.`,
+        );
+      }
       setSearchParams(
         (current) => {
           const next = new URLSearchParams(current);

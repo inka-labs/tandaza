@@ -43,6 +43,37 @@ export function Page({ title, heading: shown, meta, actions, back, width = "wide
     heading.current?.focus({ preventScroll: true });
   }, []);
 
+  // A control that leaves the page while it has the keyboard (the Confirm button of an order just
+  // confirmed, a row's Remove once the row is gone) leaves the browser's focus on nothing, and the
+  // next Tab starts from the top of the window. Bring the keyboard to the heading instead, where a
+  // page's keyboard starts. Not while a dialog is open: it keeps the keyboard inside itself.
+  useEffect(() => {
+    let held: Element | null = document.activeElement;
+    let waiting = 0;
+    const nowhere = () => document.activeElement === null || document.activeElement === document.body;
+    const note = () => {
+      held = document.activeElement;
+    };
+    // A moment later, not at once: a menu, a picker or a dialog that is closing gives the keyboard
+    // back to whatever opened it just after it has gone, and that must not be answered first.
+    const settle = () => {
+      waiting = 0;
+      if (!nowhere() || held === null || held === document.body || held.isConnected) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      heading.current?.focus({ preventScroll: true });
+    };
+    const observer = new MutationObserver(() => {
+      if (waiting === 0 && nowhere()) waiting = window.setTimeout(settle, 100);
+    });
+    document.addEventListener("focusin", note);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      document.removeEventListener("focusin", note);
+      observer.disconnect();
+      window.clearTimeout(waiting);
+    };
+  }, []);
+
   return (
     <div
       className={cn(
@@ -178,22 +209,37 @@ interface ProblemProps {
   error: unknown;
   /** Asks again. Always give it: the block leaves the button out when asking again cannot help. */
   onRetry?: (() => void) | undefined;
+  /**
+   * What could not be loaded, said before the API's sentence, where the page shows more than this
+   * one thing and the API's words alone would not say which: "The categories could not be loaded."
+   */
+  what?: string;
+  /** One line at the size of a field's message, for inside a form: a select whose choices did not load. */
+  small?: boolean;
   className?: string;
 }
 
 /**
  * Something could not be loaded: what the API said, and a way to try again. The way to try again is
  * left out when the API refused the request (a 4xx): the same request would be refused the same way,
- * and a button that cannot work is not shown.
+ * and a button that cannot work is not shown. No page draws a "Try again" of its own.
  */
-export function Problem({ error, onRetry, className }: ProblemProps) {
+export function Problem({ error, onRetry, what, small = false, className }: ProblemProps) {
   const refused = error instanceof ApiError && error.refused;
   return (
     <div
       role="alert"
-      className={cn("mx-auto flex max-w-md flex-col items-center gap-3 px-4 py-10 text-center", className)}
+      className={cn(
+        small
+          ? "flex flex-wrap items-center gap-x-3 gap-y-2"
+          : "mx-auto flex max-w-md flex-col items-center gap-3 px-4 py-10 text-center",
+        className,
+      )}
     >
-      <p className="font-semibold text-ink-red">{problemText(error)}</p>
+      <p className={cn("text-ink-red", small ? "text-sm font-medium" : "font-semibold")}>
+        {what ? `${what} ` : null}
+        {problemText(error)}
+      </p>
       {onRetry && !refused ? (
         <Button size="sm" onClick={onRetry} icon={<RotateCw aria-hidden="true" className="size-4" />}>
           Try again
@@ -206,8 +252,8 @@ export function Problem({ error, onRetry, className }: ProblemProps) {
 /**
  * Something true about what is on the page that the person should know before they act, and that is
  * not a failure: no price list is the default, this role cannot be changed and why. A ruled box in
- * plain ink at the top of the page or of the panel it is about. A refusal is `<Refusal>`; something
- * that could not be loaded is `<Problem>`.
+ * plain ink at the top of the page, or above the panel it is about (never inside a panel: boxes are
+ * not nested). A refusal is `<Refusal>`; something that could not be loaded is `<Problem>`.
  */
 export function Notice({ children, className }: { children: Content; className?: string }) {
   return (

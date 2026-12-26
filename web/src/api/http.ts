@@ -36,12 +36,17 @@ export class ApiError extends Error {
   /**
    * The API understood the request and said no (a 4xx). The same request gets the same answer, so
    * nothing offers to try it again; what it was about may well have changed, so it is worth reading
-   * again. Not so when the server fell over or could not be reached (5xx, or status 0).
+   * again. Not so when the server fell over or could not be reached (5xx, or status 0), nor for the
+   * three 4xx answers that are about the moment and not the request: it took too long (408), it
+   * came too early (425), or there were too many (429). Those are worth asking again.
    */
   get refused(): boolean {
-    return this.status >= 400 && this.status < 500;
+    return this.status >= 400 && this.status < 500 && !NOT_NOW.includes(this.status);
   }
 }
+
+/** Answers that say "not now" and not "no": a timeout, too early, too many requests. */
+const NOT_NOW = [408, 425, 429];
 
 /** Orval names the error type of every hook through this; all of ours are ApiError. */
 export type ErrorType<_Detail = unknown> = ApiError;

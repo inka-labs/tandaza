@@ -25,6 +25,7 @@ export interface ApiHelper {
   post<T = unknown>(path: string, body?: unknown, options?: ApiOptions): Promise<T>;
   patch<T = unknown>(path: string, body?: unknown, options?: ApiOptions): Promise<T>;
   put<T = unknown>(path: string, body?: unknown, options?: ApiOptions): Promise<T>;
+  delete<T = unknown>(path: string, options?: ApiOptions): Promise<T>;
 }
 
 async function createCompany(): Promise<Company> {
@@ -111,6 +112,7 @@ function makeApi(token: string): ApiHelper {
     post: (path, body, options) => send("POST", path, body, options),
     patch: (path, body, options) => send("PATCH", path, body, options),
     put: (path, body, options) => send("PUT", path, body, options),
+    delete: (path, options) => send("DELETE", path, undefined, options),
   };
 }
 

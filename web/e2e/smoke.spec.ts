@@ -128,3 +128,22 @@ test("on a phone the menu opens as one list of every page", async ({ page, signI
   // Nothing is wider than the screen.
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+test("on a phone the tab of the page in view is whole, though the row of tabs is wider than the screen", async ({
+  page,
+  signIn,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Inventory has four pages, and their names do not fit a phone side by side.
+  for (const [path, name] of [
+    ["/inventory/warehouses", "Warehouses and vans"],
+    ["/inventory/entries", "Stock statement"],
+    ["/inventory/balances", "Stock on hand"],
+  ] as const) {
+    await signIn(path);
+    const tab = page.getByRole("navigation", { name: "Inventory pages" }).getByRole("link", { name });
+    await expect(tab).toHaveAttribute("aria-current", "page");
+    // Whole, give or take the fraction of a pixel a sideways scroll rounds away.
+    await expect(tab).toBeInViewport({ ratio: 0.99 });
+  }
+});
