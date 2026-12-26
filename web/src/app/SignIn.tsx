@@ -66,7 +66,13 @@ export function SignIn() {
             ? "Your sign-in ran out. Sign in again to carry on where you were."
             : "The day's sales, collections and stock, in one book."}
         </p>
-        <Form error={error} onSubmit={submit} className="rounded-lg border border-rule bg-page p-5">
+        {/* A white page with the ledger's double rule across its head: the one device of the book this
+            page carries. */}
+        <Form
+          error={error}
+          onSubmit={submit}
+          className="rounded-lg border border-rule bg-page p-5 before:block before:border-t-[3px] before:border-double before:border-ink"
+        >
           <Field label="Company" name="tenant" hint="The short name your administrator gave you." required>
             <TextInput
               ref={first}

@@ -28,7 +28,7 @@ export function Shell() {
       {/* A plain link to the page's <main>: the browser moves the keyboard's place there by itself. */}
       <a
         href="#page"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-page focus:px-4 focus:py-2 focus:font-semibold focus:text-carbon focus:shadow-float"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-page focus:px-4 focus:py-2 focus:font-semibold focus:text-carbon focus:shadow-float focus:outline-copy-yellow"
       >
         Skip to the page
       </a>
@@ -41,11 +41,11 @@ export function Shell() {
           >
             Tandaza
           </Link>
-          <span className="ml-1 hidden max-w-48 truncate border-l border-carbon-line pl-4 text-sm text-carbon-soft min-[1400px]:block">
+          <span className="ml-1 hidden max-w-48 truncate border-l border-carbon-line pl-4 text-sm text-carbon-soft xl:block">
             {tenant.name}
           </span>
 
-          <nav aria-label="Sections" className="ml-2 hidden self-stretch xl:flex">
+          <nav aria-label="Sections" className="ml-2 hidden self-stretch bar:flex">
             {navigation.map((section) => (
               <SectionLink key={section.key} section={section} place={place} />
             ))}
@@ -53,9 +53,7 @@ export function Shell() {
 
           <span className="flex-1" />
 
-          {searchable ? (
-            <SearchForm tone="carbon" className="hidden w-64 shrink md:block xl:min-w-40" />
-          ) : null}
+          {searchable ? <SearchForm tone="carbon" className="hidden w-64 min-w-40 shrink md:block" /> : null}
           {can("orders.create") ? (
             <LinkButton to="/orders/new" variant="on-carbon">
               New sale
@@ -110,7 +108,7 @@ function SectionLink({ section, place }: { section: NavSection; place: Place }) 
       // "page" when this link is the page in view; "true" when the page in view is elsewhere in its section.
       aria-current={current ? (place.item === first ? "page" : "true") : undefined}
       className={cn(
-        "flex items-center border-y-[3px] border-transparent px-2.5 font-semibold text-carbon-soft no-underline",
+        "flex items-center border-y-[3px] border-transparent px-2 font-semibold whitespace-nowrap text-carbon-soft no-underline",
         "-outline-offset-4 transition-colors duration-150 ease-out hover:text-white",
         "aria-[current]:border-b-white aria-[current]:text-white",
       )}
@@ -206,19 +204,19 @@ function PersonMenu() {
       trigger={
         <button
           type="button"
-          className="flex h-10 shrink-0 items-center gap-2 rounded-md px-1.5 text-left transition-colors duration-150 ease-out hover:bg-carbon-field xl:px-2.5"
+          className="flex h-10 shrink-0 items-center gap-2 rounded-md px-1.5 text-left transition-colors duration-150 ease-out hover:bg-carbon-field wide:px-2.5"
         >
           <span
             aria-hidden="true"
-            className="grid size-8 place-items-center rounded-full bg-carbon-field text-sm font-bold xl:hidden"
+            className="grid size-8 place-items-center rounded-full bg-carbon-field text-sm font-bold wide:hidden"
           >
             {initials(user.full_name)}
           </span>
-          <span className="sr-only xl:not-sr-only xl:block xl:max-w-40 xl:leading-tight">
+          <span className="sr-only wide:not-sr-only wide:block wide:max-w-40 wide:leading-tight">
             <span className="block truncate text-sm font-bold">{user.full_name}</span>
             <span className="block truncate text-xs text-carbon-soft">{role.name}</span>
           </span>
-          <ChevronDown aria-hidden="true" className="hidden size-4 text-carbon-soft xl:block" />
+          <ChevronDown aria-hidden="true" className="hidden size-4 text-carbon-soft wide:block" />
         </button>
       }
       heading={
@@ -255,7 +253,7 @@ function AllPages({ sections, place, searchable, company }: AllPagesProps) {
     <Sheet.Root open={open} onOpenChange={setOpen}>
       <Sheet.Trigger
         aria-label="Menu"
-        className="inline-flex size-10 shrink-0 items-center justify-center rounded-md transition-colors duration-150 ease-out hover:bg-carbon-field xl:hidden"
+        className="inline-flex size-10 shrink-0 items-center justify-center rounded-md transition-colors duration-150 ease-out hover:bg-carbon-field bar:hidden"
       >
         <MenuIcon aria-hidden="true" className="size-5" />
       </Sheet.Trigger>

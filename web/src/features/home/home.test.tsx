@@ -63,7 +63,7 @@ const book = [
   entry({
     kind: "transfer",
     id: "55555555-5555-4555-8555-555555555555",
-    number: null,
+    number: "TR-000012",
     customer: null,
     title: "Main store to Van 1",
     amount: null,
@@ -213,7 +213,7 @@ describe("the day's book", () => {
     expect(row("SO-000127").className).not.toMatch(/bg-copy-/);
   });
 
-  it("shows a stock movement's quantity in units, with no number and no stamp", async () => {
+  it("shows a stock document's number and its quantity in units, with no stamp", async () => {
     api();
     renderPage(<Home />, { permissions: SUPERVISOR });
     await screen.findByText("SO-000127");
@@ -222,8 +222,37 @@ describe("the day's book", () => {
     expect(moved.getAllByText("Stock moved").length).toBeGreaterThan(0);
     expect(moved.getByText("240")).toBeInTheDocument();
     expect(moved.getByText(/units/)).toBeInTheDocument();
-    expect(moved.queryByRole("link")).not.toBeInTheDocument();
+    // Its number leads to the stock statement, narrowed to this document.
+    expect(moved.getByRole("link", { name: "TR-000012" })).toHaveAttribute(
+      "href",
+      "/inventory/entries?document=55555555-5555-4555-8555-555555555555",
+    );
+    // A stock document is recorded, not decided: nothing is stamped on it.
     expect(moved.queryByText(/Confirmed|Waiting|Recorded/)).not.toBeInTheDocument();
+  });
+
+  it("writes the number without a link for a role that may not open the stock statement", async () => {
+    api();
+    renderPage(<Home />, { permissions: ["orders.view", "payments.view"] });
+    await screen.findByText("SO-000127");
+    const moved = within(row("Main store to Van 1"));
+    expect(moved.getByText("TR-000012")).toBeInTheDocument();
+    expect(moved.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("gives someone who sees only stock a book of numbered documents, without the column of stamps", async () => {
+    api({ "GET /api/v1/overview": () => ({ ...overview, day: null }) });
+    renderPage(<Home />, { permissions: ["inventory.view"] });
+    await screen.findAllByText("Main store to Van 1");
+    const book = within(screen.getByRole("table", { name: "The day's documents, newest first" }));
+    expect(book.getAllByRole("columnheader").map((th) => th.textContent)).toEqual([
+      "Time",
+      "No.",
+      "Document",
+      "Store",
+      "By",
+      "Quantity",
+    ]);
   });
 
   it("asks for ten lines of the day in the address, and says which span is in view", async () => {
@@ -296,6 +325,37 @@ describe("the day's total", () => {
     expect(total.getByText(/Money received today/)).toHaveTextContent("163,400.00 in 19 payments");
   });
 
+  it("is left out for a day with no sales and no money in, which has nothing to add up", async () => {
+    const empty = {
+      ...overview,
+      day: {
+        ...overview.day,
+        orders: 0,
+        payments: 0,
+        sold: "0.00",
+        collected: "0.00",
+        out_on_credit: "0.00",
+      },
+    } as Overview;
+    api({
+      "GET /api/v1/overview": () => empty,
+      "GET /api/v1/overview/book": () => ({ items: [], total: 0, limit: 10, offset: 0 }),
+    });
+    renderPage(<Home />, { path: "/?day=2026-11-01", permissions: SUPERVISOR });
+
+    expect(await screen.findByText("Nothing was recorded on this day")).toBeInTheDocument();
+    await screen.findByRole("heading", { name: "Vans that day" });
+    expect(screen.queryByRole("region", { name: "The day's total" })).not.toBeInTheDocument();
+    // What needs attention is as things stand now, whatever day's book is open, and says so.
+    expect(screen.getByRole("heading", { name: "Needs attention now" })).toBeInTheDocument();
+    // A day that is over has "no sales", not "no sales yet".
+    const loading = within(screen.getByRole("table", { name: /^Vans/ }))
+      .getByText("Van 5")
+      .closest("tr");
+    expect(loading).toHaveTextContent("No sales");
+    expect(loading).not.toHaveTextContent("No sales yet");
+  });
+
   it("is left out for a role the API gives no day to", async () => {
     api({ "GET /api/v1/overview": () => ({ ...overview, day: null }) });
     renderPage(<Home />, { permissions: ["inventory.view"] });
@@ -321,7 +381,10 @@ describe("vans out today", () => {
     expect(first.className).not.toMatch(/bg-copy-/);
 
     expect(within(low).getByText("No rep")).toBeInTheDocument();
-    expect(within(low).getByText("3 nearly out")).toBeInTheDocument();
+    // Running low is stamped, and says on how many products.
+    expect(within(low).getByText("Low")).toBeInTheDocument();
+    expect(within(low).getByText(/on 3 products/)).toBeInTheDocument();
+    expect(within(first).queryByText("Low")).not.toBeInTheDocument();
     expect(low.className).toContain("bg-copy-yellow");
 
     expect(within(loading).getByText("No sales yet")).toBeInTheDocument();

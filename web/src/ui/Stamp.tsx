@@ -46,16 +46,18 @@ export function Stamp({ tone, size = "sm", detail, landing = false, className, c
       <span
         className={cn(
           // Turned two degrees: the one thing on any screen that is not set straight.
-          "inline-flex -rotate-2 flex-col items-center gap-0.5 rounded-md border-[2.5px] px-5 py-2",
+          "inline-flex -rotate-2 flex-col items-center gap-0.5 rounded-md border-[3px] px-5 py-2",
           "outline outline-1 -outline-offset-[6px] outline-current",
           inks[tone],
           landing && "animate-stamp",
           className,
         )}
       >
-        <span className="text-2xl leading-tight font-bold tracking-[0.14em] uppercase">{children}</span>
+        <span className="text-3xl leading-tight font-extrabold tracking-[0.14em] uppercase">{children}</span>
         {detail ? (
-          <span className="num text-xs font-semibold tracking-[0.1em] uppercase no-underline">{detail}</span>
+          <span className="num text-sm font-extrabold tracking-[0.12em] uppercase no-underline">
+            {detail}
+          </span>
         ) : null}
       </span>
     );

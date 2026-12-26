@@ -120,7 +120,7 @@ export function Form({ error, onSubmit, className, children, ...props }: FormPro
           <div
             ref={alert}
             role="alert"
-            className="scroll-mt-24 rounded-md border border-ink-red bg-ink-red-wash px-3 py-2 font-medium text-ink-red"
+            className="scroll-mt-24 border-y-[3px] border-double border-ink-red py-2 font-semibold text-ink-red"
           >
             {general ? <p>{general}</p> : null}
             {unplaced.map((problem) => (

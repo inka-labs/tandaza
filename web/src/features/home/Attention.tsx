@@ -53,13 +53,15 @@ function listed(names: string[]): string {
 }
 
 interface AttentionProps {
+  /** False when an earlier day's book is open. What needs attention is always as things stand now. */
+  isToday: boolean;
   attention: AttentionData | undefined;
   loading: boolean;
   error: unknown;
   onRetry: () => void;
 }
 
-export function Attention({ attention, loading, error, onRetry }: AttentionProps) {
+export function Attention({ isToday, attention, loading, error, onRetry }: AttentionProps) {
   const { timezone } = useCompany();
   const can = useCan();
 
@@ -146,7 +148,7 @@ export function Attention({ attention, loading, error, onRetry }: AttentionProps
   }
 
   return (
-    <Panel title="Needs attention" flush>
+    <Panel title={isToday ? "Needs attention" : "Needs attention now"} flush>
       {body}
     </Panel>
   );

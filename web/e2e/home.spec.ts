@@ -113,7 +113,18 @@ test("a storekeeper's front page is the stock that moved, with no money on it", 
 
   const book = page.getByRole("table", { name: "The day's documents, newest first" });
   await expect(book.getByRole("row").filter({ hasText: "Main store to Van 1" })).toContainText("240 units");
-  await expect(book.getByRole("columnheader")).toHaveText(["Time", "Document", "Store", "By", "Quantity"]);
+  // Stock documents are numbered pages of the book too; only the column of stamps is left out.
+  await expect(book.getByRole("columnheader")).toHaveText([
+    "Time",
+    "No.",
+    "Document",
+    "Store",
+    "By",
+    "Quantity",
+  ]);
+  await expect(book.getByRole("row").filter({ hasText: "Main store to Van 1" }).getByRole("link")).toHaveText(
+    /^TR-\d{6}$/,
+  );
   await expect(page.getByRole("region", { name: "The day's total" })).toHaveCount(0);
 
   // A van running low is the storekeeper's to act on, so they see every van's stock, but not its takings.

@@ -36,13 +36,13 @@
 
   /* Copy tints: whose desk a row belongs to. */
   --color-copy-pink: #f9dce1; /* accounts */
-  --color-copy-pink-deep: #f3c9d0;
+  --color-copy-pink-deep: #f3c9d0; /* an edge on pink, never a ground: inks fall under 4.5:1 on it */
   --color-copy-yellow: #fbf0b8; /* stores */
   --color-copy-yellow-deep: #f5e596;
 
   /* Stamp inks. */
   --color-ink-violet: #5b3fa6;
-  --color-ink-green: #1e7a4b;
+  --color-ink-green: #1a6c41; /* 5.0:1 on the accounts' pink, the palest ground it is stamped on */
   --color-ink-red: #c0281f;
   --color-ink-red-wash: #fbeceb;
 
@@ -75,6 +75,11 @@
   --shadow-*: initial;
   /* Only things that float above the page cast a shadow, and it falls downwards. */
   --shadow-float: 0 1px 2px rgb(27 29 42 / 0.08), 0 10px 28px rgb(27 29 42 / 0.16);
+
+  /* Where the bar gives way. The sections fit from 1120px; the signed-in person's name from 1360px.
+     The company's name joins at Tailwind's own xl, 1280px. */
+  --breakpoint-bar: 70rem;
+  --breakpoint-wide: 85rem;
 
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 

@@ -24,6 +24,11 @@ export interface Column<Row> {
    * amount. A column with neither `essential` nor `under` is not shown on a narrow screen.
    */
   under?: string;
+  /**
+   * A column there is only room for on a wide screen: not shown under 1280px. For what is good to
+   * know but not needed to work the list (who entered it, a second reference).
+   */
+  wide?: boolean;
   /** A fixed width, e.g. "8rem", for columns that should not flex. */
   width?: string;
   /**
@@ -37,9 +42,11 @@ export interface Column<Row> {
 /** Whose desk a row belongs to: pink for accounts, yellow for stores. Leave unset for sales. */
 export type Tint = "accounts" | "stores" | undefined;
 
+// A tinted row keeps its tint under the pointer. Any deeper tint would take the red and green inks
+// stamped on it below the contrast they need (4.5:1), and the tint is already saying something.
 const tints: Record<NonNullable<Tint>, string> = {
-  accounts: "bg-copy-pink hover:bg-copy-pink-deep",
-  stores: "bg-copy-yellow hover:bg-copy-yellow-deep",
+  accounts: "bg-copy-pink",
+  stores: "bg-copy-yellow",
 };
 
 interface DataTableProps<Row> {
@@ -69,7 +76,8 @@ export function DataTable<Row>({
   empty,
   tint,
 }: DataTableProps<Row>) {
-  const hidden = (column: Column<Row>) => (column.essential ? "" : "max-md:hidden");
+  const hidden = (column: Column<Row>) =>
+    column.essential ? "" : column.wide ? "max-xl:hidden" : "max-md:hidden";
   const align = (column: Column<Row>) => (column.align === "end" ? "text-right" : "text-left");
   const firstLoad = loading && rows === undefined;
   // On a narrow screen the first essential column takes the width the others leave; on a wide one

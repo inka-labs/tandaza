@@ -4,7 +4,7 @@
 
 import { Link } from "react-router";
 import type { BookEntry, PageBookEntry } from "@/api/generated/model";
-import { type Paging, shortName, useCompany } from "@/lib";
+import { type Paging, shortName, useCan, useCompany } from "@/lib";
 import {
   type Column,
   DataTable,
@@ -47,25 +47,36 @@ function deskOf(entry: BookEntry): Tint {
   return entry.kind === "payment" ? "accounts" : "stores";
 }
 
-function DocumentNumber({ entry }: { entry: BookEntry }) {
-  const to =
-    entry.kind === "order"
-      ? `/orders/${entry.id}`
-      : entry.kind === "payment"
-        ? `/payments/${entry.id}`
-        : null;
-  if (to && entry.number) {
-    return (
-      <Link
-        to={to}
-        className="rounded-sm underline decoration-serial/35 underline-offset-4 hover:decoration-serial"
-      >
-        <Serial>{entry.number}</Serial>
-      </Link>
-    );
-  }
-  // A stock movement has no number. On a narrow screen this column is all that names the row.
-  return <span className="md:hidden">{documentName(entry)}</span>;
+/** Where a line of the book leads: the order, the payment, or the stock document's entries. */
+function documentAddress(entry: BookEntry, seesStock: boolean): string | null {
+  if (entry.kind === "order") return `/orders/${entry.id}`;
+  if (entry.kind === "payment") return `/payments/${entry.id}`;
+  // A stock document's own page is the stock statement, narrowed to that document.
+  return seesStock ? `/inventory/entries?document=${entry.id}` : null;
+}
+
+function DocumentNumber({ entry, seesStock }: { entry: BookEntry; seesStock: boolean }) {
+  const to = documentAddress(entry, seesStock);
+  const number = entry.number ? <Serial>{entry.number}</Serial> : null;
+  return (
+    <>
+      {number && to ? (
+        <Link
+          to={to}
+          className="rounded-sm underline decoration-serial/35 underline-offset-4 hover:decoration-serial"
+        >
+          {number}
+        </Link>
+      ) : (
+        number
+      )}
+      {/* On a narrow screen the time and the kind have no column of their own, and the day is read in
+          time order, so they are written here, under the number. */}
+      <span className="block text-sm text-ink-2 md:hidden">
+        <When value={entry.occurred_at} show="time" />, {documentName(entry).toLowerCase()}
+      </span>
+    </>
+  );
 }
 
 function Status({ entry }: { entry: BookEntry }) {
@@ -88,6 +99,7 @@ interface DayBookProps {
 
 export function DayBook({ book, loading, error, onRetry, paging, isToday, showsMoney }: DayBookProps) {
   const { currencyLabel } = useCompany();
+  const can = useCan();
 
   const all: Column<BookEntry>[] = [
     {
@@ -96,23 +108,28 @@ export function DayBook({ book, loading, error, onRetry, paging, isToday, showsM
       width: "4.5rem",
       cell: (entry) => <When value={entry.occurred_at} show="time" className="text-ink-2" />,
     },
-    { id: "number", header: "No.", essential: true, cell: (entry) => <DocumentNumber entry={entry} /> },
+    {
+      id: "number",
+      header: "No.",
+      essential: true,
+      cell: (entry) => <DocumentNumber entry={entry} seesStock={can("inventory.view")} />,
+    },
     {
       id: "document",
       header: "Document",
-      essential: !showsMoney,
       cell: (entry) => <span className="whitespace-nowrap">{documentName(entry)}</span>,
     },
     {
       id: "title",
       header: showsMoney ? "Outlet or store" : "Store",
       fill: true,
-      under: showsMoney ? "number" : "document",
+      under: "number",
       cell: (entry) => <span title={entry.title}>{entry.title}</span>,
     },
     {
       id: "by",
       header: "By",
+      wide: true,
       cell: (entry) => <span className="whitespace-nowrap">{shortName(entry.by.full_name)}</span>,
     },
     {
@@ -135,9 +152,9 @@ export function DayBook({ book, loading, error, onRetry, paging, isToday, showsM
       cell: (entry) => <Status entry={entry} />,
     },
   ];
-  // Someone who sees only stock movements has no numbered documents and nothing stamped, so those
-  // two columns would be empty from top to bottom.
-  const columns = showsMoney ? all : all.filter((column) => column.id !== "number" && column.id !== "status");
+  // Someone who sees only stock has nothing stamped in their book: a stock document is recorded, not
+  // decided. Their column of stamps would be empty from top to bottom, so it is left out.
+  const columns = showsMoney ? all : all.filter((column) => column.id !== "status");
 
   return (
     <Panel flush>

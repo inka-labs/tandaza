@@ -4,7 +4,7 @@
 import { Link } from "react-router";
 import type { VanToday } from "@/api/generated/model";
 import { useCan, useCompany } from "@/lib";
-import { type Column, DataTable, Empty, Money, Panel, When } from "@/ui";
+import { type Column, DataTable, Empty, Money, Panel, Stamp, When } from "@/ui";
 
 function StockLeft({ van }: { van: VanToday }) {
   if (van.loading_since) {
@@ -19,7 +19,12 @@ function StockLeft({ van }: { van: VanToday }) {
     <>
       <span className={van.low_products > 0 ? "num font-bold" : "num"}>{van.stock_left_percent}%</span>
       {van.low_products > 0 ? (
-        <span className="block text-sm whitespace-nowrap">{van.low_products} nearly out</span>
+        // Running low is stamped in red, on a row already tinted the stores' yellow: the two together
+        // are how the book says "the stores must act".
+        <span className="mt-0.5 flex items-center justify-end gap-2 text-sm">
+          <Stamp tone="low">Low</Stamp>
+          on {van.low_products} {van.low_products === 1 ? "product" : "products"}
+        </span>
       ) : null}
     </>
   );
@@ -58,6 +63,7 @@ export function VansToday({ vans, loading, error, onRetry, isToday }: VansTodayP
       id: "rep",
       header: "Rep and routes",
       fill: true,
+      wide: true,
       cell: (van) => (
         <>
           <span className="block truncate">{van.rep?.full_name ?? "No rep"}</span>
@@ -82,7 +88,7 @@ export function VansToday({ vans, loading, error, onRetry, isToday }: VansTodayP
               van.sold !== null && van.orders ? (
                 <Money value={van.sold} />
               ) : (
-                <span className="text-ink-2">No sales yet</span>
+                <span className="text-ink-2">{isToday ? "No sales yet" : "No sales"}</span>
               ),
           } satisfies Column<VanToday>,
         ]

@@ -80,7 +80,8 @@ export function TodayPage() {
         </>
       }
     >
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]">
+      {/* Two columns from 1120px, the width a small laptop has, so what waits is on the first screen. */}
+      <div className="grid items-start gap-6 bar:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]">
         <div className="min-w-0">
           <DayBook
             book={book.data}
@@ -91,7 +92,10 @@ export function TodayPage() {
             isToday={isToday}
             showsMoney={showsMoney}
           />
-          {overview.data?.day ? <DayTotals day={overview.data.day} isToday={isToday} /> : null}
+          {/* A day with no sales and no money in has nothing to add up. (Counts are compared; money never is.) */}
+          {overview.data?.day && (overview.data.day.orders > 0 || overview.data.day.payments > 0) ? (
+            <DayTotals day={overview.data.day} isToday={isToday} />
+          ) : null}
         </div>
         <div className="flex min-w-0 flex-col gap-6">
           {/* Null from the API means this role does not see vans; while loading, assume it might. */}
@@ -105,6 +109,7 @@ export function TodayPage() {
             />
           ) : null}
           <Attention
+            isToday={isToday}
             attention={overview.data?.attention}
             loading={overview.isPending}
             error={overview.error}
