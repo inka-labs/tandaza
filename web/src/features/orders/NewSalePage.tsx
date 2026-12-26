@@ -66,7 +66,7 @@ function quoteProblems(error: unknown, sent: Line[]) {
   const rows = new Map<string, string>();
   const named = new Map<string, string>();
   const loose: string[] = [];
-  if (error instanceof ApiError && error.status === 422) {
+  if (error instanceof ApiError && error.refused) {
     if (error.fields.length === 0) loose.push(error.detail);
     for (const problem of error.fields) {
       const match = /^lines\.(\d+)\./.exec(problem.field);
@@ -179,7 +179,9 @@ export function NewSalePage() {
   }, [request]);
 
   const fresh = answer !== null && answer.key === key;
-  const refused = fresh && answer.error instanceof ApiError && answer.error.status === 422;
+  // Refused: the API said no, in a sentence to show, and asking again would get the same answer.
+  // Failed: the price check did not get through, and "Try again" might.
+  const refused = fresh && answer.error instanceof ApiError && answer.error.refused;
   const failed = fresh && answer.error !== undefined && !refused;
   const waiting = key !== "" && !fresh;
   const problems = quoteProblems(refused ? answer.error : null, sent);
@@ -463,7 +465,7 @@ export function NewSalePage() {
                 </Select>
               </Field>
             ) : null}
-            <Field label="Note" name="note" hint="Optional. Shown on the order." className="sm:col-span-2">
+            <Field label="Note" name="note" hint="Shown on the order." className="sm:col-span-2">
               <Textarea value={note} onChange={(event) => setNote(event.target.value)} />
             </Field>
           </FormSection>
@@ -501,9 +503,19 @@ export function NewSalePage() {
             <Sums
               className={stale ? "opacity-60" : undefined}
               items={[
-                { label: `Subtotal (${currencyLabel})`, value: figure(quote?.subtotal) },
-                { label: `Tax (${currencyLabel})`, value: figure(quote?.tax_total) },
-                { label: `Total (${currencyLabel})`, value: figure(quote?.total), total: true },
+                {
+                  label: `Subtotal (${currencyLabel})`,
+                  value: quote ? <Money value={quote.subtotal} /> : undefined,
+                },
+                {
+                  label: `Tax (${currencyLabel})`,
+                  value: quote ? <Money value={quote.tax_total} /> : undefined,
+                },
+                {
+                  label: `Total (${currencyLabel})`,
+                  value: quote ? <Money value={quote.total} /> : undefined,
+                  total: true,
+                },
               ]}
             />
             {quote ? <p className="text-sm text-ink-2">Prices from {quote.price_list.name}</p> : null}
@@ -586,9 +598,4 @@ export function NewSalePage() {
       </Form>
     </Page>
   );
-}
-
-/** A figure from the quote, or a dash until there is one. */
-function figure(value: string | undefined) {
-  return value === undefined ? DASH : <Money value={value} />;
 }

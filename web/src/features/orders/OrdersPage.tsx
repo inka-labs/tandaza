@@ -8,7 +8,7 @@ import { useListWarehouses } from "@/api/generated/endpoints/inventory/inventory
 import { useListOrders } from "@/api/generated/endpoints/orders/orders";
 import { useListPeople } from "@/api/generated/endpoints/users/users";
 import type { OrderStatus, OrderSummary } from "@/api/generated/model";
-import { isDay, isId, useCan, useCompany, useListParams } from "@/lib";
+import { isDay, isId, oneOf, useCan, useCompany, useListParams } from "@/lib";
 import {
   Button,
   type Column,
@@ -30,6 +30,7 @@ import {
   Select,
   SerialLink,
   Stamp,
+  TextLink,
   Totals,
   When,
 } from "@/ui";
@@ -38,6 +39,17 @@ import { STATUSES } from "./words";
 // Every filter the list has, with what it holds when nothing is chosen. A filter at this value is
 // left out of the address.
 const FILTERS = { q: "", status: "", from: "", to: "", customer: "", warehouse: "", rep: "" };
+
+// What each filter must look like to be taken from the address. One that does not is not set: it is
+// not sent, not shown in its field and not counted as a filter.
+const SHAPES = {
+  status: oneOf(STATUSES.map((one) => one.value)),
+  from: isDay,
+  to: isDay,
+  customer: isId,
+  warehouse: isId,
+  rep: isId,
+};
 
 async function findCustomers(query: string): Promise<PickerOption[]> {
   // Switched-off customers are included: an old order may belong to one.
@@ -48,7 +60,7 @@ async function findCustomers(query: string): Promise<PickerOption[]> {
 export function OrdersPage() {
   const can = useCan();
   const { currencyLabel } = useCompany();
-  const [filters, setFilter, paging] = useListParams(FILTERS);
+  const [filters, setFilter, paging] = useListParams(FILTERS, { shapes: SHAPES });
   const allowed = can("orders.view");
   const sees = {
     customers: can("customers.view"),
@@ -56,19 +68,18 @@ export function OrdersPage() {
     reps: can("orders.view_all"),
   };
 
-  const status = STATUSES.find((one) => one.value === filters.status)?.value as OrderStatus | undefined;
-  const customerId = isId(filters.customer) ? filters.customer : undefined;
+  const customerId = filters.customer || undefined;
 
   const orders = useListOrders(
     {
       q: filters.q || undefined,
-      status,
-      date_from: isDay(filters.from) ? filters.from : undefined,
-      date_to: isDay(filters.to) ? filters.to : undefined,
+      status: (filters.status || undefined) as OrderStatus | undefined,
+      date_from: filters.from || undefined,
+      date_to: filters.to || undefined,
       customer_id: sees.customers ? customerId : undefined,
-      warehouse_id: sees.places && isId(filters.warehouse) ? filters.warehouse : undefined,
+      warehouse_id: sees.places ? filters.warehouse || undefined : undefined,
       // The API ignores this for someone who sees only their own orders, so it is not asked.
-      rep_id: sees.reps && isId(filters.rep) ? filters.rep : undefined,
+      rep_id: sees.reps ? filters.rep || undefined : undefined,
       limit: paging.limit,
       offset: paging.offset,
     },
@@ -118,7 +129,11 @@ export function OrdersPage() {
       under: "number",
       cell: (order) => (
         <span className="flex gap-2">
-          <span>{order.customer.name}</span>
+          {sees.customers ? (
+            <TextLink to={`/customers/${order.customer.id}`}>{order.customer.name}</TextLink>
+          ) : (
+            <span>{order.customer.name}</span>
+          )}
           <span className="num shrink-0 text-sm text-ink-2 max-md:hidden">{order.customer.code}</span>
         </span>
       ),
@@ -144,8 +159,6 @@ export function OrdersPage() {
     },
   ];
 
-  // The server adds up the confirmed orders that match the filters: none when the filters leave
-  // none (a list of drafts), and then there is nothing to show.
   const totals = orders.data?.totals;
 
   return (
@@ -243,7 +256,7 @@ export function OrdersPage() {
       </FilterBar>
 
       <Panel flush>
-        {totals && totals.orders > 0 ? (
+        {totals ? (
           <Totals
             items={[
               {

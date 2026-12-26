@@ -160,8 +160,6 @@ export function OrderPage() {
     },
   ];
 
-  const action = asking === "confirm" ? confirm : cancel;
-
   return (
     <Page
       title={`Order ${order.number}`}
@@ -277,6 +275,7 @@ export function OrderPage() {
       <Dialog
         open={asking === "confirm"}
         onOpenChange={(open) => !open && setAsking(null)}
+        possible={decide}
         title={`Confirm ${order.number}?`}
         description={
           <>
@@ -313,6 +312,7 @@ export function OrderPage() {
       <Dialog
         open={asking === "cancel"}
         onOpenChange={(open) => !open && setAsking(null)}
+        possible={decide}
         title={`Cancel ${order.number}?`}
         description="A cancelled order cannot be reopened. Make a new sale instead."
         footer={
@@ -338,7 +338,7 @@ export function OrderPage() {
           </>
         }
       >
-        {asking === "cancel" && action.error ? <Refusal error={action.error} /> : null}
+        {asking === "cancel" && cancel.error ? <Refusal error={cancel.error} /> : null}
       </Dialog>
     </Page>
   );

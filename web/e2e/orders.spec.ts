@@ -149,6 +149,74 @@ test("confirming a draft whose goods have gone is refused in the dialog, and the
   expect((await api.get<OrderBody>(`/api/v1/orders/${draft.id}`)).status).toBe("draft");
 });
 
+test("a draft cancelled elsewhere after the page loaded: confirming says so in the dialog, which then offers only Close", async ({
+  page,
+  api,
+  trading,
+  signIn,
+}) => {
+  const van = await newVan(api, trading, "1");
+  const draft = await api.post<OrderBody>("/api/v1/orders", sale(trading, van.id, "packet", "3"));
+  await signIn(`/orders/${draft.id}`);
+  await expect(page.getByRole("button", { name: "Confirm order" })).toBeVisible();
+  await api.post(`/api/v1/orders/${draft.id}/cancel`, {});
+
+  await page.getByRole("button", { name: "Confirm order" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Confirm order" }).click();
+  await expect(dialog.getByRole("alert")).toContainText(draft.number);
+  await expect(dialog.getByRole("button")).toHaveCount(1);
+  await expect(dialog.getByRole("button", { name: "Close" })).toBeVisible();
+  await expect(page.getByText("Cancelled", { exact: true }).first()).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
+test("a draft confirmed elsewhere after the page loaded: cancelling says so in the dialog, which then offers only Close", async ({
+  page,
+  api,
+  trading,
+  signIn,
+}) => {
+  const van = await newVan(api, trading, "1");
+  const draft = await api.post<OrderBody>("/api/v1/orders", sale(trading, van.id, "packet", "3"));
+  await signIn(`/orders/${draft.id}`);
+  await expect(page.getByRole("button", { name: "Cancel order" })).toBeVisible();
+  await api.post(`/api/v1/orders/${draft.id}/confirm`, {});
+
+  await page.getByRole("button", { name: "Cancel order" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Cancel order" }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(dialog.getByRole("button")).toHaveCount(1);
+  await expect(dialog.getByRole("button", { name: "Close" })).toBeVisible();
+  await expect(page.getByText("Confirmed", { exact: true }).first()).toBeVisible();
+});
+
+test("the list shows sums when confirmed orders are in it, none for drafts, and ignores a status that is not one", async ({
+  page,
+  api,
+  trading,
+  signIn,
+}) => {
+  const van = await newVan(api, trading, "2");
+  await api.post<OrderBody>("/api/v1/orders", sale(trading, van.id, "packet", "2", true));
+  await api.post<OrderBody>("/api/v1/orders", sale(trading, van.id, "packet", "3"));
+
+  await signIn("/orders");
+  await expect(page.getByText(/^Confirmed orders?$/)).toBeVisible();
+
+  await page.goto("/orders?status=draft");
+  await expect(page.getByRole("table", { name: "Orders" })).toBeVisible();
+  await expect(page.getByText(/^Confirmed orders?$/)).toHaveCount(0);
+
+  await page.goto("/orders?status=sold&customer=abc");
+  await expect(page.getByText(/^Confirmed orders?$/)).toBeVisible();
+  await expect(page.getByLabel("Status")).toHaveValue("");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Clear filters" })).toHaveCount(0);
+});
+
 test("a draft can be cancelled, and then it is found under cancelled orders", async ({
   page,
   api,
@@ -165,6 +233,9 @@ test("a draft can be cancelled, and then it is found under cancelled orders", as
   await expect(page.getByText(`${draft.number} cancelled`)).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancel order" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Confirm order" })).toHaveCount(0);
+  // The decision took its own buttons off the page. The keyboard was on one of them: it is now on
+  // the page's heading, not on nothing.
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
 
   await page.goto("/orders?status=cancelled");
   await expect(page.getByRole("link", { name: draft.number })).toBeVisible();

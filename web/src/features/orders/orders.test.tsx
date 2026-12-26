@@ -54,7 +54,10 @@ const totals = {
   paid: "2.00",
   outstanding: "3.00",
 };
-const list = (items: OrderSummary[] = [summary], sums = totals) => ({ ...page(items), totals: sums });
+const list = (items: OrderSummary[] = [summary], sums: typeof totals | null = totals) => ({
+  ...page(items),
+  totals: sums,
+});
 const read = (over: Partial<OrderRead> = {}) =>
   ({
     ...summary,
@@ -83,8 +86,8 @@ const open = (path: string, permissions: string[]) =>
 describe("the list of orders", () => {
   it("asks the API for what the address says, and shows the rows and the server's totals", async () => {
     const api = mockApi({
-      // A list of drafts holds no confirmed order, so the API's totals are empty.
-      "GET /api/v1/orders": () => list([summary], { ...totals, orders: 0 }),
+      // A list of drafts holds no confirmed order, so the API's totals are null.
+      "GET /api/v1/orders": () => list([summary], null),
       "GET /api/v1/inventory/warehouses": () => page([]),
       "GET /api/v1/people": () => page([]),
       [`GET /api/v1/customers/${CUSTOMER}`]: () => ({
@@ -105,9 +108,16 @@ describe("the list of orders", () => {
       limit: "25",
       offset: "25",
     });
-    // The page does not decide when the totals apply: the API says none match, and none are shown.
+    // The page does not decide when the totals apply: the API says there is nothing to add up.
     expect(screen.queryByText("Confirmed orders")).not.toBeInTheDocument();
-    expect(screen.queryByText("7,000.00")).not.toBeInTheDocument();
+    expect(screen.queryByText("Confirmed order")).not.toBeInTheDocument();
+    expect(screen.queryByRole("definition")).not.toBeInTheDocument();
+  });
+
+  it("shows the sums whenever they came, whatever their count says", async () => {
+    mockApi({ "GET /api/v1/orders": () => list([summary], { ...totals, orders: 0, total: "0.00" }) });
+    open("/orders?status=draft", VIEW);
+    expect(await screen.findByText("Confirmed orders")).toBeInTheDocument();
   });
 
   it("sends a From or To from the address only when it is a day", async () => {
@@ -117,6 +127,47 @@ describe("the list of orders", () => {
     const asked = api.to("GET /api/v1/orders")[0]?.url.searchParams;
     expect(asked?.has("date_from")).toBe(false);
     expect(asked?.has("date_to")).toBe(false);
+  });
+
+  it("takes a filter from the address only when it has the shape of one, and counts only those", async () => {
+    const api = mockApi({
+      "GET /api/v1/orders": () => list(),
+      "GET /api/v1/inventory/warehouses": () => page([]),
+      "GET /api/v1/people": () => page([]),
+    });
+    open("/orders?status=sold&from=soon&to=2026-02-30&customer=abc&warehouse=x&rep=y", LOOK);
+    await screen.findByRole("link", { name: "SO-000127" });
+    expect(Object.fromEntries(api.to("GET /api/v1/orders")[0]?.url.searchParams ?? [])).toEqual({
+      limit: "25",
+      offset: "0",
+    });
+    expect(screen.getByLabelText("Status")).toHaveValue("");
+    expect(screen.getByLabelText("From")).toHaveValue("");
+    expect(screen.getByLabelText("To")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Customer" })).toHaveTextContent("All customers");
+    expect(api.calls.some((call) => call.url.pathname.startsWith("/api/v1/customers"))).toBe(false);
+    expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
+    expect(screen.queryByText("No orders match")).not.toBeInTheDocument();
+  });
+
+  it("writes the customer of a row as a link only for a role that may open customers", async () => {
+    mockApi({
+      "GET /api/v1/orders": () => list(),
+      "GET /api/v1/inventory/warehouses": () => page([]),
+      "GET /api/v1/people": () => page([]),
+    });
+    const first = open("/orders", LOOK);
+    const links = await screen.findAllByRole("link", { name: "Baraka Supermarket" });
+    for (const link of links) {
+      expect(link).toHaveAttribute("href", `/customers/${CUSTOMER}`);
+      expect(link).toHaveClass("font-semibold", "text-carbon");
+    }
+    first.unmount();
+    mockApi({ "GET /api/v1/orders": () => list() });
+    open("/orders", VIEW);
+    await screen.findByRole("link", { name: "SO-000127" });
+    expect(screen.getAllByText("Baraka Supermarket").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("link", { name: "Baraka Supermarket" })).not.toBeInTheDocument();
   });
 
   it("shows the totals the API gives when confirmed orders can be in the list", async () => {
@@ -190,9 +241,13 @@ describe("the list of orders", () => {
   });
 
   it("says what the API said when it fails, and asks nothing of a role that may not look", async () => {
-    mockApi({ "GET /api/v1/orders": () => refusal(422, "invalid_request", "That date is not valid.") });
-    const first = open("/orders?from=nonsense", VIEW);
-    expect(await screen.findByText("That date is not valid.")).toBeInTheDocument();
+    mockApi({
+      "GET /api/v1/orders": () => refusal(422, "invalid_request", "The orders could not be listed."),
+    });
+    const first = open("/orders", VIEW);
+    expect(await screen.findByText("The orders could not be listed.")).toBeInTheDocument();
+    // Asking again would be refused again.
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
     first.unmount();
 
     const api = mockApi({});
@@ -416,6 +471,87 @@ describe("a new sale", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows a dash for each figure and rules nothing off until the sale has been priced", async () => {
+    saleApi();
+    open("/orders/new", SELL);
+    await screen.findByText("No products yet");
+    const total = screen.getAllByText(/^Total \(/, { selector: "dt" }).at(-1) as HTMLElement;
+    expect(total.nextElementSibling).toHaveTextContent("Not yet known");
+    expect(total.nextElementSibling).not.toHaveClass("border-double");
+  });
+
+  it("says a quote refused with no field is a refusal under the totals", async () => {
+    saleApi({
+      "POST /api/v1/orders/quote": () => refusal(422, "invalid_request", "This sale cannot be priced yet."),
+    });
+    open("/orders/new", SELL);
+    await startSale();
+    const said = await screen.findByText("This sale cannot be priced yet.", {}, { timeout: 3000 });
+    expect(said).toHaveAttribute("role", "alert");
+    expect(said).toHaveClass("text-ink-red");
+    const totals = screen.getByRole("heading", { name: "Totals" }).closest("section") as HTMLElement;
+    expect(within(totals).getByText("This sale cannot be priced yet.")).toBe(said);
+  });
+
+  it("says a price check the API refused outright as a refusal, and points at no Try again", async () => {
+    saleApi({
+      "POST /api/v1/orders/quote": () => refusal(403, "forbidden", "Your role does not allow this."),
+    });
+    open("/orders/new", SELL);
+    await startSale();
+    const said = await screen.findByText("Your role does not allow this.", {}, { timeout: 3000 });
+    expect(said).toHaveAttribute("role", "alert");
+    // Asking again would be refused again, so nothing offers it and nothing speaks of it.
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Try again above/)).not.toBeInTheDocument();
+  });
+
+  it("says why Sell now is off when the prices could not be checked, and asks again from Try again", async () => {
+    let fail = true;
+    const api = saleApi({
+      "POST /api/v1/orders/quote": () =>
+        fail ? refusal(500, "server_error", "The server had a problem.") : quote(),
+    });
+    open("/orders/new", SELL);
+    await startSale();
+    expect(
+      await screen.findByText("The prices could not be checked. Try again above.", {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sell now" })).toBeDisabled();
+    fail = false;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Sell now" })).toBeEnabled(), {
+      timeout: 3000,
+    });
+    expect(api.to("POST /api/v1/orders/quote")).toHaveLength(2);
+  });
+
+  it("prices the sale again after the van's stock has moved under it", async () => {
+    const api = saleApi({
+      "POST /api/v1/orders": () =>
+        refusal(422, "insufficient_stock", "Not enough stock of Coast: 15 on hand, 480 needed."),
+    });
+    open("/orders/new", SELL);
+    await startSale();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Sell now" })).toBeEnabled(), {
+      timeout: 3000,
+    });
+    expect(api.to("POST /api/v1/orders/quote")).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: "Sell now" }));
+    await screen.findByText("Not enough stock of Coast: 15 on hand, 480 needed.");
+    await waitFor(() => expect(api.to("POST /api/v1/orders/quote")).toHaveLength(2), { timeout: 3000 });
+  });
+
+  it("shows each pack's SKU under its name in Add products", async () => {
+    saleApi();
+    open("/orders/new", SELL);
+    await startSale();
+    const table = screen.getByRole("table", { name: "What can be sold" });
+    const sku = within(table).getByText("COC-DRK-200");
+    expect(sku).toHaveClass("num");
+    expect(sku.parentElement).toHaveTextContent("Coast Drinking Chocolate 200g");
+  });
+
   it("is not shown to a role that may not sell", async () => {
     const api = mockApi({});
     open("/orders/new", LOOK);
@@ -498,6 +634,14 @@ describe("one order", () => {
     const closing = screen.getAllByText(/^Total \(/, { selector: "dt" }).at(-1) as HTMLElement;
     expect(closing.nextElementSibling).toHaveClass("border-double");
     expect(closing.nextElementSibling).toHaveTextContent("609.00");
+  });
+
+  it("writes the customer as plain text for a role that may not open customers", async () => {
+    mockApi(reading(read()));
+    open(`/orders/${ORDER}`, VIEW);
+    await screen.findByRole("heading", { name: "Order SO-000127" });
+    expect(screen.getByText("Baraka Supermarket", { exact: false })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Baraka Supermarket" })).not.toBeInTheDocument();
   });
 
   it("says a settled order is paid in full and offers no Record payment", async () => {
@@ -627,5 +771,67 @@ describe("the stamp and a refusal on one order", () => {
     expect(api.to(`GET /api/v1/orders/${ORDER}`)).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Show the order as it is now" })).not.toBeInTheDocument();
     expect(within(dialog).getByText("This order is no longer a draft.")).toBeInTheDocument();
+    // Nothing is left to decide: the dialog offers only Close, over an order that says Cancelled.
+    expect(
+      within(dialog)
+        .getAllByRole("button")
+        .map((one) => one.textContent),
+    ).toEqual(["Close"]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("keeps the confirm dialog's own buttons while the order is still a draft after a refusal", async () => {
+    mockApi({
+      [`GET /api/v1/orders/${ORDER}`]: () => draft(),
+      [`POST /api/v1/orders/${ORDER}/confirm`]: () =>
+        refusal(422, "insufficient_stock", "Not enough stock of Coast: 15 on hand, 480 needed."),
+    });
+    open(`/orders/${ORDER}`, SELL);
+    await userEvent.click(await screen.findByRole("button", { name: "Confirm order" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm order" }));
+    await within(dialog).findByText("Not enough stock of Coast: 15 on hand, 480 needed.");
+    expect(within(dialog).getByRole("button", { name: "Confirm order" })).toBeEnabled();
+    expect(within(dialog).getByRole("button", { name: "Keep as draft" })).toBeInTheDocument();
+  });
+
+  it("says a refused cancel inside its dialog, as the shared refusal, and keeps the dialog open", async () => {
+    mockApi({
+      [`GET /api/v1/orders/${ORDER}`]: () => draft(),
+      [`POST /api/v1/orders/${ORDER}/cancel`]: () =>
+        refusal(409, "has_payments", "This order has payments set against it."),
+    });
+    open(`/orders/${ORDER}`, SELL);
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel order" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel order" }));
+    const said = await within(dialog).findByText("This order has payments set against it.");
+    expect(said).toHaveAttribute("role", "alert");
+    expect(said).toHaveClass("border-b", "border-ink-red");
+    expect(within(dialog).getByRole("button", { name: "Cancel order" })).toBeEnabled();
+    expect(within(dialog).getByRole("button", { name: "Keep order" })).toBeInTheDocument();
+  });
+
+  it("withdraws a refused cancel's action when someone else decided the order first", async () => {
+    let order = draft();
+    mockApi({
+      [`GET /api/v1/orders/${ORDER}`]: () => order,
+      [`POST /api/v1/orders/${ORDER}/cancel`]: () => {
+        order = read();
+        return refusal(409, "wrong_status", "This order is no longer a draft.");
+      },
+    });
+    open(`/orders/${ORDER}`, SELL);
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel order" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel order" }));
+    await within(dialog).findByText("This order is no longer a draft.");
+    expect(await screen.findByText("Confirmed", { selector: "span" })).toBeInTheDocument();
+    expect(
+      within(dialog)
+        .getAllByRole("button")
+        .map((one) => one.textContent),
+    ).toEqual(["Close"]);
   });
 });
