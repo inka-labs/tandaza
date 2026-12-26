@@ -46,9 +46,12 @@ const me: UserRead = {
 };
 
 const role = (id: string, name: string, permissions: string[], extra: Partial<RoleRead> = {}) =>
-  ({ id, name, permissions, assignable: true, users: 1, ...extra }) as RoleRead;
+  ({ id, name, permissions, assignable: true, locked: null, users: 1, ...extra }) as RoleRead;
 const rep = role(REP_ROLE, "Sales Rep", ["orders.view", "orders.create"]);
-const admin = role(ADMIN_ROLE, "Administrator", [], { assignable: false });
+const admin = role(ADMIN_ROLE, "Administrator", [], {
+  assignable: false,
+  locked: "The Administrator role always has every permission and cannot be edited.",
+});
 
 const PERMISSIONS: PermissionInfo[] = [
   {
@@ -116,10 +119,18 @@ describe("the list of users", () => {
       "href",
       `/settings/users/${WAMBUI}/edit`,
     );
+    expect(screen.getByRole("link", { name: "Wambui Kamau" })).toHaveClass("aria-[current]:font-bold");
     expect(screen.queryByRole("link", { name: "Boss Owner" })).not.toBeInTheDocument();
     expect(screen.getByText("Boss Owner")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Achieng Otieno/ })).toHaveTextContent("(you)");
     expect(screen.getByRole("link", { name: "Add user" })).toBeInTheDocument();
+  });
+
+  it("never cuts a name or email short, so no title repeats it", async () => {
+    mockApi({ ...lookups, "GET /api/v1/users": () => page([wambui, boss]) });
+    open("/settings/users", MANAGE);
+    await screen.findByRole("link", { name: "Wambui Kamau" });
+    expect(document.querySelectorAll("[title]")).toHaveLength(0);
   });
 
   it("lets a role that may only look look, with no way to change", async () => {
@@ -225,6 +236,20 @@ describe("changing a user", () => {
     expect(api.to(`PATCH /api/v1/users/${WAMBUI}`)[0]?.body).toEqual({ phone: null });
   });
 
+  it("leaves the password out when it was typed and emptied again while something else changed", async () => {
+    const api = mockApi({ ...routes, [`PATCH /api/v1/users/${WAMBUI}`]: () => wambui });
+    open(`/settings/users/${WAMBUI}/edit`, MANAGE);
+    const password = await screen.findByLabelText(/^New password/);
+    await userEvent.type(password, "oops");
+    await userEvent.clear(password);
+    const name = screen.getByLabelText("Full name");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Wambui K");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(api.to(`PATCH /api/v1/users/${WAMBUI}`)).toHaveLength(1));
+    expect(api.to(`PATCH /api/v1/users/${WAMBUI}`)[0]?.body).toEqual({ full_name: "Wambui K" });
+  });
+
   it("sends a new password when one is typed", async () => {
     const api = mockApi({ ...routes, [`PATCH /api/v1/users/${WAMBUI}`]: () => wambui });
     open(`/settings/users/${WAMBUI}/edit`, MANAGE);
@@ -273,22 +298,38 @@ describe("changing a user", () => {
     expect(screen.queryByRole("button", { name: "Switch off user" })).not.toBeInTheDocument();
   });
 
+  it("shows the API's sentence when switching a user on is refused", async () => {
+    const problem = vi.spyOn(notify, "problem").mockImplementation(() => {});
+    mockApi({
+      ...lookups,
+      [`GET /api/v1/users/${WAMBUI}`]: () => ({ ...wambui, is_active: false }),
+      [`PATCH /api/v1/users/${WAMBUI}`]: () =>
+        refusal(422, "seat_limit", "The company has no seat left for another active user."),
+    });
+    open(`/settings/users/${WAMBUI}/edit`, MANAGE);
+    await userEvent.click(await screen.findByRole("button", { name: "Switch on user" }));
+    await waitFor(() => expect(problem).toHaveBeenCalledTimes(1));
+    expect(problem.mock.calls[0]?.[0]).toMatchObject({
+      detail: "The company has no seat left for another active user.",
+    });
+  });
+
   it("gives a person's own record no role, no switch-off and no password", async () => {
     mockApi({ ...lookups, [`GET /api/v1/users/${ME}`]: () => me });
     open(`/settings/users/${ME}/edit`, MANAGE);
     await screen.findByLabelText("Full name");
     expect(screen.queryByLabelText("Role")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Switch off/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Switch off user" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Account" })).toHaveAttribute("href", "/settings/account");
+    expect(screen.getByRole("link", { name: "Account" })).toHaveAttribute("href", "/account");
   });
 
   it("shows a user the API says may not be changed read-only, with no form", async () => {
     mockApi({ ...lookups, [`GET /api/v1/users/${boss.id}`]: () => boss });
     open(`/settings/users/${boss.id}/edit`, MANAGE);
-    expect(
-      await screen.findByText(/cannot change a user whose role allows more than your own/),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("note")).toHaveTextContent(
+      "You cannot change a user whose role allows more than your own.",
+    );
     expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
   });
 
@@ -375,9 +416,9 @@ describe("a role's form", () => {
     await userEvent.type(await screen.findByLabelText("Role name"), "Clerk");
     await userEvent.click(screen.getByLabelText("See users and roles"));
     await userEvent.click(screen.getByRole("button", { name: "Add role" }));
-    expect(
-      await screen.findByText(/You cannot give a permission you do not hold yourself/),
-    ).toBeInTheDocument();
+    const refused = await screen.findByText(/You cannot give a permission you do not hold yourself/);
+    expect(refused).toHaveAttribute("role", "alert");
+    expect(refused.closest("[data-field]")).toHaveAttribute("data-field", "permissions");
     expect(screen.getByLabelText("See users and roles")).toBeChecked();
   });
 
@@ -395,18 +436,75 @@ describe("a role's form", () => {
     );
   });
 
-  it("opens the Administrator role read-only, with the API's sentence and no way to save", async () => {
+  it("sends only the permissions when only they changed, and leaves the name out", async () => {
+    const api = mockApi({
+      ...lookups,
+      [`GET /api/v1/roles/${REP_ROLE}`]: () => rep,
+      [`PATCH /api/v1/roles/${REP_ROLE}`]: () => rep,
+    });
+    open(`/settings/roles/${REP_ROLE}/edit`, [...MANAGE, "orders.view", "orders.create"]);
+    await userEvent.click(await screen.findByLabelText("Make sales"));
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(api.to(`PATCH /api/v1/roles/${REP_ROLE}`)).toHaveLength(1));
+    expect(api.to(`PATCH /api/v1/roles/${REP_ROLE}`)[0]?.body).toEqual({ permissions: ["orders.view"] });
+  });
+
+  it("says under a permission why it was ticked or unticked along with another", async () => {
+    mockApi(lookups);
+    open("/settings/roles/new", [...MANAGE, "orders.view", "orders.create"]);
+    await userEvent.click(await screen.findByLabelText("Make sales"));
+    expect(screen.getByText("Ticked too: Make sales needs it.")).toBeInTheDocument();
+    expect(screen.getByLabelText("See own orders")).toHaveAccessibleDescription(
+      /Ticked too: Make sales needs it\./,
+    );
+
+    await userEvent.click(screen.getByLabelText("See own orders"));
+    expect(screen.getByLabelText("Make sales")).not.toBeChecked();
+    expect(screen.getByLabelText("Make sales")).toHaveAccessibleDescription(
+      /Unticked too: it needs See own orders\./,
+    );
+    expect(screen.queryByText(/Ticked too/)).not.toBeInTheDocument();
+  });
+
+  it("shows the API's sentence for a locked role in a note, and opens it read-only", async () => {
+    // A role with an ordinary name: only role.locked, not the name, makes it read-only.
+    const sentence = "Ask the owner to change this role; it holds more than yours does.";
     mockApi({
       ...lookups,
-      [`GET /api/v1/roles/${ADMIN_ROLE}`]: () =>
-        role(ADMIN_ROLE, "Administrator", ["users.view"], { assignable: true }),
+      [`GET /api/v1/roles/${REP_ROLE}`]: () =>
+        role(REP_ROLE, "Sales Rep", ["orders.view"], { locked: sentence }),
     });
-    open(`/settings/roles/${ADMIN_ROLE}/edit`, MANAGE);
-    expect(
-      await screen.findByText("The Administrator role always has every permission and cannot be edited."),
-    ).toBeInTheDocument();
+    open(`/settings/roles/${REP_ROLE}/edit`, MANAGE);
+    expect(await screen.findByRole("note")).toHaveTextContent(sentence);
     expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Role name")).not.toBeInTheDocument();
+  });
+
+  it("opens a role named Administrator as a form when the API does not lock it", async () => {
+    mockApi({
+      ...lookups,
+      [`GET /api/v1/roles/${ADMIN_ROLE}`]: () => role(ADMIN_ROLE, "Administrator", ["users.view"]),
+    });
+    open(`/settings/roles/${ADMIN_ROLE}/edit`, MANAGE);
+    expect(await screen.findByLabelText("Role name")).toHaveValue("Administrator");
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it("opens an unlocked role read-only, without a note, for someone without roles.manage", async () => {
+    mockApi({ ...lookups, [`GET /api/v1/roles/${REP_ROLE}`]: () => rep });
+    open(`/settings/roles/${REP_ROLE}/edit`, VIEW);
+    expect(await screen.findByText("Make sales")).toBeInTheDocument();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Role name")).not.toBeInTheDocument();
+  });
+
+  it("says a role was not found for an id the API does not know", async () => {
+    mockApi({
+      ...lookups,
+      [`GET /api/v1/roles/${REP_ROLE}`]: () => refusal(404, "not_found", "Role not found."),
+    });
+    open(`/settings/roles/${REP_ROLE}/edit`, MANAGE);
+    expect(await screen.findByRole("heading", { name: "Role not found" })).toBeInTheDocument();
   });
 
   it("opens a role read-only for someone who may only look", async () => {
@@ -443,61 +541,5 @@ describe("a role's form", () => {
     open("/settings/roles/new", VIEW);
     expect(await noAccess()).toBeInTheDocument();
     expect(api.calls).toHaveLength(0);
-  });
-});
-
-describe("the account", () => {
-  const base = { "GET /api/v1/roles/permissions": () => PERMISSIONS };
-
-  it("changes only the name or phone that was changed", async () => {
-    const api = mockApi({ ...base, "PATCH /api/v1/auth/me": () => ({}) });
-    const done = vi.spyOn(notify, "done");
-    open("/settings/account", []);
-    const phone = await screen.findByLabelText(/^Phone/);
-    expect(screen.getByLabelText("Name")).toHaveValue("Achieng Otieno");
-    await userEvent.type(phone, "0700 000 000");
-    await userEvent.click(screen.getByRole("button", { name: "Save details" }));
-    await waitFor(() => expect(done).toHaveBeenCalledWith("Details saved"));
-    expect(api.to("PATCH /api/v1/auth/me")[0]?.body).toEqual({ phone: "0700 000 000" });
-  });
-
-  it("says what the role allows", async () => {
-    mockApi(base);
-    open("/settings/account", ["orders.view", "orders.create"]);
-    expect(await screen.findByText("See own orders, Make sales")).toBeInTheDocument();
-  });
-
-  it("keeps the person here and empties the current password when it is wrong", async () => {
-    mockApi({
-      ...base,
-      "POST /api/v1/auth/change-password": () =>
-        refusal(422, "wrong_password", "That is not your current password.", [
-          { field: "current_password", message: "That is not your current password." },
-        ]),
-    });
-    const { router } = open("/settings/account", []);
-    await userEvent.type(await screen.findByLabelText("Current password"), "wrong-one");
-    await userEvent.type(screen.getByLabelText("New password"), "a-new-long-one");
-    await userEvent.click(screen.getByRole("button", { name: "Change password" }));
-
-    const current = screen.getByLabelText("Current password");
-    await waitFor(() => expect(current).toHaveAccessibleDescription(/not your current password/));
-    expect(current).toHaveValue("");
-    expect(current).toHaveFocus();
-    expect(screen.getByLabelText("New password")).toHaveValue("a-new-long-one");
-    expect(router.state.location.pathname).toBe("/settings/account");
-  });
-
-  it("sends both passwords as typed, then signs out saying why, so the sign-in page can tell the person", async () => {
-    const api = mockApi({ ...base, "POST /api/v1/auth/change-password": () => undefined });
-    const { session } = open("/settings/account", []);
-    await userEvent.type(await screen.findByLabelText("Current password"), "the-old-one");
-    await userEvent.type(screen.getByLabelText("New password"), "a-new-long-one");
-    await userEvent.click(screen.getByRole("button", { name: "Change password" }));
-    await waitFor(() => expect(session.signOut).toHaveBeenCalledWith("password-changed"));
-    expect(api.to("POST /api/v1/auth/change-password")[0]?.body).toEqual({
-      current_password: "the-old-one",
-      new_password: "a-new-long-one",
-    });
   });
 });

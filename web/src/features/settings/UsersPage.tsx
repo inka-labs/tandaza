@@ -1,7 +1,6 @@
 // The people who can sign in to the company: who they are, their role, and whether they are switched on.
 
 import { keepPreviousData } from "@tanstack/react-query";
-import { Link } from "react-router";
 import { useListRoles } from "@/api/generated/endpoints/roles/roles";
 import { useListUsers } from "@/api/generated/endpoints/users/users";
 import type { UserRead } from "@/api/generated/model";
@@ -21,6 +20,7 @@ import {
   Panel,
   SearchBox,
   Select,
+  TextLink,
 } from "@/ui";
 
 const FILTERS = { q: "", role: "", state: "active" };
@@ -68,17 +68,9 @@ export function UsersPage() {
         );
         // The API says whether this person may be changed by the signed-in one.
         return manage && user.editable ? (
-          <Link
-            to={`/settings/users/${user.id}/edit`}
-            title={user.full_name}
-            className="font-semibold text-carbon underline decoration-carbon-soft underline-offset-4 hover:decoration-carbon"
-          >
-            {name}
-          </Link>
+          <TextLink to={`/settings/users/${user.id}/edit`}>{name}</TextLink>
         ) : (
-          <span className="font-semibold" title={user.full_name}>
-            {name}
-          </span>
+          <span className="font-semibold">{name}</span>
         );
       },
     },
@@ -86,7 +78,7 @@ export function UsersPage() {
       id: "email",
       header: "Email",
       under: "name",
-      cell: (user) => <span title={user.email}>{user.email}</span>,
+      cell: (user) => user.email,
     },
     {
       id: "phone",

@@ -13,7 +13,7 @@ import {
 } from "@/api/generated/endpoints/roles/roles";
 import type { Permission, PermissionInfo, RoleRead } from "@/api/generated/model";
 import { ApiError } from "@/api/http";
-import { useCan, useSession } from "@/lib";
+import { groupPermissions, useCan } from "@/lib";
 import {
   Button,
   Checkbox,
@@ -24,15 +24,16 @@ import {
   LinkButton,
   NoAccessPage,
   NotFoundPage,
+  Notice,
   notify,
   Page,
   Panel,
   Problem,
+  Refusal,
   Skeleton,
   TextInput,
-  useFieldProblem,
 } from "@/ui";
-import { groupPermissions, tick } from "./words";
+import { tick } from "./words";
 
 const LIST = { to: "/settings/roles", label: "Roles" };
 
@@ -78,31 +79,6 @@ export function RoleFormPage() {
   return <RoleForm id={id} role={role.data} permissions={permissions.data} />;
 }
 
-/** Why a role cannot be changed, in the API's own sentence; null when it can. */
-function lockedReason(role: RoleRead, own: boolean): string | null {
-  if (role.name === "Administrator") {
-    return "The Administrator role always has every permission and cannot be edited.";
-  }
-  if (own) return "You cannot change your own role.";
-  if (!role.assignable) return "You cannot change a role that allows more than your own.";
-  return null;
-}
-
-/** The API's message about the permissions as a whole, shown above the first group. */
-function PermissionsProblem() {
-  const message = useFieldProblem("permissions");
-  if (!message) return null;
-  return (
-    <p
-      role="alert"
-      data-field="permissions"
-      className="rounded-md border border-ink-red bg-ink-red-wash px-3 py-2 font-medium text-ink-red"
-    >
-      {message}
-    </p>
-  );
-}
-
 function RoleForm({
   id,
   role,
@@ -115,10 +91,11 @@ function RoleForm({
   const editing = id !== undefined;
   const navigate = useNavigate();
   const can = useCan();
-  const { role: mine } = useSession();
   const [typedName, setTypedName] = useState<string | null>(null);
   const [typedPermissions, setTypedPermissions] = useState<Set<Permission> | null>(null);
   const [removing, setRemoving] = useState(false);
+  // What the last tick moved besides the one the person clicked, so the form can say why.
+  const [moved, setMoved] = useState<{ code: Permission; text: string }[]>([]);
 
   const create = useCreateRole();
   const update = useUpdateRole();
@@ -135,18 +112,16 @@ function RoleForm({
     (typedPermissions.size !== role?.permissions.length ||
       role.permissions.some((code) => !typedPermissions.has(code)));
 
-  const locked = role ? lockedReason(role, role.id === mine.id) : null;
+  // The API says why this person may not change the role; the form is read-only when it does, or when
+  // the person may not manage roles at all.
+  const locked = role?.locked ?? null;
   const readOnly = editing && (!can("roles.manage") || locked !== null);
 
   if (role && readOnly) {
     const held = new Set<Permission>(role.permissions);
     return (
       <Page title={role.name} width="form" back={LIST}>
-        {locked ? (
-          <p role="note" className="mb-5 font-medium text-ink-red">
-            {locked}
-          </p>
-        ) : null}
+        {locked ? <Notice>{locked}</Notice> : null}
         {groups
           .filter(([, group]) => group.some((one) => held.has(one.code)))
           .map(([group, items]) => (
@@ -208,12 +183,33 @@ function RoleForm({
     );
   }
 
+  /** Ticking or unticking a permission carries others with it: say which, and why. */
+  function change(info: PermissionInfo, on: boolean) {
+    const next = tick(chosen, permissions, info.code, on);
+    setTypedPermissions(next);
+    const others = permissions.filter(
+      (one) => one.code !== info.code && chosen.has(one.code) !== next.has(one.code),
+    );
+    setMoved(
+      others.map((one) => ({
+        code: one.code,
+        text: on ? `Ticked too: ${info.label} needs it.` : `Unticked too: it needs ${info.label}.`,
+      })),
+    );
+  }
+
   function hintFor(info: PermissionInfo, disabled: boolean) {
+    const why = moved.find((one) => one.code === info.code);
     return (
       <>
         {info.description}
         {info.requires.length > 0 ? (
           <span className="block">Also needs: {info.requires.map(label).join(", ")}</span>
+        ) : null}
+        {why ? (
+          <span className="block font-medium text-ink" role="status">
+            {why.text}
+          </span>
         ) : null}
         {disabled ? <span className="block">Your role does not include this.</span> : null}
       </>
@@ -233,7 +229,7 @@ function RoleForm({
           </Field>
         </Panel>
 
-        <PermissionsProblem />
+        <Refusal field="permissions" />
         {groups.map(([group, items]) => (
           <Panel key={group} title={group}>
             <div className="flex flex-col gap-4">
@@ -246,9 +242,7 @@ function RoleForm({
                     hint={hintFor(info, disabled)}
                     checked={chosen.has(info.code)}
                     disabled={disabled}
-                    onChange={(event) =>
-                      setTypedPermissions(tick(chosen, permissions, info.code, event.target.checked))
-                    }
+                    onChange={(event) => change(info, event.target.checked)}
                   />
                 );
               })}

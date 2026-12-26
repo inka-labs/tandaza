@@ -1,15 +1,5 @@
 import type { Permission, PermissionInfo, RoleRead } from "@/api/generated/model";
-
-/** The permissions grouped as the API describes them, in the order the groups first appear. */
-export function groupPermissions(permissions: readonly PermissionInfo[]): [string, PermissionInfo[]][] {
-  const groups = new Map<string, PermissionInfo[]>();
-  for (const permission of permissions) {
-    const group = groups.get(permission.group);
-    if (group) group.push(permission);
-    else groups.set(permission.group, [permission]);
-  }
-  return [...groups];
-}
+import { groupPermissions } from "@/lib";
 
 /** What a role allows, in the trade's words: the names of the groups it touches. */
 export function allowsText(role: RoleRead, permissions: readonly PermissionInfo[]): string {

@@ -3,7 +3,7 @@
 
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { Link, useNavigate, useParams } from "react-router";
+import { useNavigate, useParams } from "react-router";
 import { useListRoles } from "@/api/generated/endpoints/roles/roles";
 import { useCreateUser, useReadUser, useUpdateUser } from "@/api/generated/endpoints/users/users";
 import type { RoleRead, UserRead } from "@/api/generated/model";
@@ -22,6 +22,7 @@ import {
   LinkButton,
   NoAccessPage,
   NotFoundPage,
+  Notice,
   notify,
   Page,
   Panel,
@@ -30,6 +31,7 @@ import {
   Select,
   Skeleton,
   TextInput,
+  TextLink,
 } from "@/ui";
 
 interface Values {
@@ -128,19 +130,15 @@ function UserForm({
     resetOptions: { keepDirtyValues: true },
   });
 
-  // What the person has actually changed; a password field typed in and emptied again is no change.
-  const dirty = form.formState.dirtyFields;
-  const changed = Object.keys(dirty).filter(
-    (name) => name !== "password" || form.getValues("password") !== "",
-  );
+  // What the person has actually changed. A password field typed in and emptied again is back at its
+  // default, so the form does not count it as changed.
+  const changed = Object.keys(form.formState.dirtyFields);
 
   if (user && !user.editable) {
     return (
       <Page title={user.full_name} width="form" back={LIST} meta={<InUse active={user.is_active} />}>
         <Panel title="Details">
-          <p role="note" className="mb-4 font-medium text-ink-red">
-            You cannot change a user whose role allows more than your own.
-          </p>
+          <Notice>You cannot change a user whose role allows more than your own.</Notice>
           <Facts>
             <Fact label="Email">
               <span className="num">{user.email}</span>
@@ -263,14 +261,7 @@ function UserForm({
           <FormSection title="Sign-in">
             {own ? (
               <p>
-                Change your own password under{" "}
-                <Link
-                  to="/settings/account"
-                  className="font-semibold text-carbon underline underline-offset-4"
-                >
-                  Account
-                </Link>
-                .
+                Change your own password under <TextLink to="/account">Account</TextLink>.
               </p>
             ) : (
               <Field

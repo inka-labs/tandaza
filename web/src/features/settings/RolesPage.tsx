@@ -1,10 +1,9 @@
 // What each role allows. Anyone who may see users may look; changing roles is for those who manage them.
 
-import { Link } from "react-router";
 import { useListPermissions, useListRoles } from "@/api/generated/endpoints/roles/roles";
 import type { RoleRead } from "@/api/generated/model";
 import { useCan, useSession } from "@/lib";
-import { type Column, DataTable, Empty, LinkButton, NoAccessPage, Page, Panel } from "@/ui";
+import { type Column, DataTable, Empty, LinkButton, NoAccessPage, Page, Panel, TextLink } from "@/ui";
 import { allowsText } from "./words";
 
 export function RolesPage() {
@@ -25,14 +24,10 @@ export function RolesPage() {
       essential: true,
       fill: true,
       cell: (role) => (
-        <Link
-          to={`/settings/roles/${role.id}/edit`}
-          title={role.name}
-          className="font-semibold text-carbon underline decoration-carbon-soft underline-offset-4 hover:decoration-carbon"
-        >
+        <TextLink to={`/settings/roles/${role.id}/edit`}>
           {role.name}
           {role.id === mine.id ? <span className="font-normal text-ink-2"> (yours)</span> : null}
-        </Link>
+        </TextLink>
       ),
     },
     {

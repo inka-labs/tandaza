@@ -1,4 +1,4 @@
-// The settings area through the browser and the real API: people, roles and the signed-in person's account.
+// The settings area through the browser and the real API: people and roles.
 import { randomBytes } from "node:crypto";
 import { type ApiHelper, expect, test } from "./fixtures";
 
@@ -236,74 +236,6 @@ test("a role held by someone cannot be removed", async ({ page, api, person, sig
   await expect(page.getByRole("button", { name: "Remove role" })).toHaveCount(0);
 });
 
-test("change your own password: wrong current first, then the right one", async ({
-  page,
-  api,
-  company,
-  signIn,
-}) => {
-  const tag = unique();
-  const mine = {
-    email: `throwaway${tag}@${company.slug}.example.com`,
-    password: `Old-${randomBytes(8).toString("hex")}`,
-    fullName: `Throwaway ${tag}`,
-  };
-  await api.post("/api/v1/users", {
-    email: mine.email,
-    full_name: mine.fullName,
-    password: mine.password,
-    role_id: await roleId(api, "Storekeeper"),
-  });
-  await signIn("/settings/account", mine);
-
-  await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
-  await expect(page.getByText(mine.email)).toBeVisible();
-
-  await page.getByLabel("Current password").fill("not-my-password");
-  await page.getByLabel("New password").fill("a-brand-new-password");
-  await page.getByRole("button", { name: "Change password" }).click();
-  await expect(page.getByText("That is not your current password.")).toBeVisible();
-  await expect(page.getByLabel("Current password")).toHaveValue("");
-  await expect(page.getByLabel("Current password")).toBeFocused();
-  await expect(page).toHaveURL(/\/settings\/account$/);
-
-  await page.getByLabel("Current password").fill(mine.password);
-  await page.getByRole("button", { name: "Change password" }).click();
-  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
-  // The sign-in page says why it is showing.
-  await expect(page.getByText("Your password has been changed. Sign in with the new one.")).toBeVisible();
-
-  const old = await page.request.post("/api/v1/auth/login", {
-    data: { tenant: company.slug, email: mine.email, password: mine.password },
-  });
-  expect(old.status()).toBe(401);
-  const fresh = await page.request.post("/api/v1/auth/login", {
-    data: { tenant: company.slug, email: mine.email, password: "a-brand-new-password" },
-  });
-  expect(fresh.ok()).toBe(true);
-});
-
-test("a person can change their own name and phone", async ({ page, api, company, signIn }) => {
-  const tag = unique();
-  const mine = {
-    email: `own${tag}@${company.slug}.example.com`,
-    password: `Pw-${randomBytes(8).toString("hex")}`,
-    fullName: `Own Name ${tag}`,
-  };
-  await api.post("/api/v1/users", {
-    email: mine.email,
-    full_name: mine.fullName,
-    password: mine.password,
-    role_id: await roleId(api, "Sales Rep"),
-  });
-  await signIn("/settings/account", mine);
-  const saved = page.waitForRequest((request) => request.method() === "PATCH");
-  await page.getByLabel("Name").fill(`Renamed ${tag}`);
-  await page.getByRole("button", { name: "Save details" }).click();
-  expect((await saved).postDataJSON()).toEqual({ full_name: `Renamed ${tag}` });
-  await expect(page.getByText("Details saved")).toBeVisible();
-});
-
 test("the settings pages pass the accessibility checks and fit a phone", async ({
   page,
   api,
@@ -311,6 +243,12 @@ test("the settings pages pass the accessibility checks and fit a phone", async (
   expectAccessible,
 }) => {
   const rep = await roleId(api, "Sales Rep");
+  const other = await api.post<{ id: string }>("/api/v1/users", {
+    email: `look${unique()}@example.com`,
+    full_name: `Look ${unique()}`,
+    password: `Pw-${randomBytes(8).toString("hex")}`,
+    role_id: rep,
+  });
   await signIn("/settings/users");
   await expect(page.getByRole("table", { name: "Users" })).toBeVisible();
   await expectAccessible();
@@ -321,7 +259,7 @@ test("the settings pages pass the accessibility checks and fit a phone", async (
     "/settings/roles",
     "/settings/roles/new",
     `/settings/roles/${rep}/edit`,
-    "/settings/account",
+    `/settings/users/${other.id}/edit`,
   ];
   for (const path of paths.slice(1)) {
     await page.goto(path);
@@ -329,6 +267,13 @@ test("the settings pages pass the accessibility checks and fit a phone", async (
     await expect(page.getByRole("status", { name: "Loading the form" })).toHaveCount(0);
     await expectAccessible();
   }
+
+  // The second look before switching a person off is a dialog; it has to pass too.
+  await page.goto(`/settings/users/${other.id}/edit`);
+  await page.getByRole("button", { name: "Switch off user" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expectAccessible();
+  await page.keyboard.press("Escape");
 
   await page.setViewportSize({ width: 390, height: 844 });
   for (const path of paths) {
@@ -339,4 +284,13 @@ test("the settings pages pass the accessibility checks and fit a phone", async (
       `${path} is wider than a phone`,
     ).toBeLessThanOrEqual(390);
   }
+});
+
+test("an address with a malformed id shows the not-found page, not an error", async ({ page, signIn }) => {
+  await signIn("/settings/users/abc/edit");
+  await expect(page.getByRole("heading", { name: "User not found" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  await page.goto("/settings/roles/abc/edit");
+  await expect(page.getByRole("heading", { name: "Role not found" })).toBeVisible();
 });
