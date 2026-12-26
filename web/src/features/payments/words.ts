@@ -49,11 +49,6 @@ export const STATUSES: { value: PaymentStatus; label: string }[] = [
   { value: "rejected", label: "Rejected" },
 ];
 
-/** "1 payment", "12 payments". */
-export function countOf(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
 /** What a customer picker asks the API for as the person types: name or code, twenty at most. */
 export async function findCustomers(query: string): Promise<PickerOption[]> {
   const found = await listCustomers({ q: query || undefined, limit: 20 });

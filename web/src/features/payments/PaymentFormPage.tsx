@@ -4,13 +4,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { useListBalances, useListOpenInvoices } from "@/api/generated/endpoints/balances/balances";
 import { useReadCustomer } from "@/api/generated/endpoints/customers/customers";
 import { useCreatePayment } from "@/api/generated/endpoints/payments/payments";
 import type { OpenInvoiceRead, PaymentMethod } from "@/api/generated/model";
 import { ApiError } from "@/api/http";
-import { isId, momentFromInput, orNull, useCan, useCompany } from "@/lib";
+import { isId, momentFromInput, orNull, standingName, useCan, useCompany } from "@/lib";
 import {
   Button,
   type Column,
@@ -33,6 +33,7 @@ import {
   type PickerOption,
   Select,
   Serial,
+  SerialLink,
   Skeleton,
   Textarea,
   TextInput,
@@ -140,7 +141,7 @@ export function PaymentFormPage() {
 
   if (gettingReady) {
     return (
-      <Page title="Record payment" back={{ to: "/payments", label: "Payments" }}>
+      <Page title="Record payment" back={{ to: "/payments", label: "Payments" }} width="form">
         <Panel>
           <div className="flex flex-col gap-5" role="status" aria-label="Loading the form">
             <Skeleton className="h-10 w-full" />
@@ -186,12 +187,8 @@ export function PaymentFormPage() {
           void navigate(`/payments/${created.id}`);
         },
         onError: (error) => {
-          if (error instanceof ApiError) {
-            // The id belongs to another payment: take a new one, so pressing the button again can work.
-            if (error.code === "conflict") setPaymentId(crypto.randomUUID());
-            // Outstanding amounts may have moved since the list was drawn; show the real ones.
-            if (error.fields.some((one) => one.field.startsWith("allocations"))) void invoices.refetch();
-          }
+          // The id belongs to another payment: take a new one, so pressing the button again can work.
+          if (error instanceof ApiError && error.code === "conflict") setPaymentId(crypto.randomUUID());
         },
       },
     );
@@ -204,12 +201,7 @@ export function PaymentFormPage() {
       essential: true,
       cell: (row) =>
         can("orders.view_all") ? (
-          <Link
-            to={`/orders/${row.order_id}`}
-            className="rounded-sm underline decoration-serial/35 underline-offset-4 hover:decoration-serial"
-          >
-            <Serial>{row.number}</Serial>
-          </Link>
+          <SerialLink to={`/orders/${row.order_id}`}>{row.number}</SerialLink>
         ) : (
           <Serial>{row.number}</Serial>
         ),
@@ -262,9 +254,9 @@ export function PaymentFormPage() {
   const owed = balance.data?.items[0];
 
   return (
-    <Page title="Record payment" back={{ to: "/payments", label: "Payments" }}>
+    <Page title="Record payment" back={{ to: "/payments", label: "Payments" }} width="form">
       <Form error={create.error} onSubmit={form.handleSubmit(save)}>
-        <Panel className="max-w-3xl">
+        <Panel>
           <FormSection title="Payment" columns={2}>
             <Field
               label="Customer"
@@ -274,8 +266,7 @@ export function PaymentFormPage() {
               hint={
                 owed ? (
                   <>
-                    Balance <Money value={owed.balance} /> {currencyLabel}. Positive: owes. Negative: paid
-                    ahead.
+                    {standingName(owed.standing)}. Balance in {currencyLabel}: <Money value={owed.balance} />.
                   </>
                 ) : undefined
               }
@@ -289,7 +280,7 @@ export function PaymentFormPage() {
                   setSent([]);
                 }}
                 search={findCustomers}
-                placeholder="Type a name or code"
+                placeholder="Choose a customer"
                 searchPlaceholder="Type a name or code"
               />
             </Field>
@@ -357,7 +348,7 @@ export function PaymentFormPage() {
           </Panel>
         ) : null}
 
-        <Panel className="max-w-3xl">
+        <Panel>
           <Field label="Note" name="note" hint="Shown with the payment">
             <Textarea {...form.register("note")} />
           </Field>

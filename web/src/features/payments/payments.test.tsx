@@ -158,9 +158,70 @@ describe("the list of payments", () => {
   it("shows the sums the API gives, and does not make any of its own", async () => {
     mockApi({ ...people, "GET /api/v1/payments": () => list([payment]) });
     open("/payments", VIEW_ALL);
-    expect(await screen.findByText("151,900.00")).toBeInTheDocument();
-    expect(screen.getByText(/in 12 payments/)).toBeInTheDocument();
-    expect(screen.getByText("9,000.00")).toBeInTheDocument();
+    const sums = (await screen.findByText("Amount, not counting rejected")).closest("dl");
+    if (!sums) throw new Error("no totals");
+    expect(within(sums).getByText("151,900.00")).toBeInTheDocument();
+    expect(within(sums).getByText("12")).toBeInTheDocument();
+    expect(within(sums).getByText("Of it, waiting").nextElementSibling).toHaveTextContent("9,000.00");
+    // The sums are the first thing in the panel, above the table, and no figure carries the currency.
+    expect(sums.closest("table")).toBeNull();
+    expect(sums).not.toHaveTextContent("KSh");
+  });
+
+  it("leaves the sums out of a list of rejected payments, where the API's sums (which skip them) would contradict the rows", async () => {
+    mockApi({
+      ...people,
+      "GET /api/v1/payments": () =>
+        list([{ ...payment, status: "rejected" }], 1, { amount: "0.00", payments: 0, waiting: 0 }),
+    });
+    open("/payments?status=rejected", VIEW_ALL);
+    await screen.findByRole("link", { name: "RC-000088" });
+    expect(screen.queryByText("Amount, not counting rejected")).not.toBeInTheDocument();
+  });
+
+  it("writes a payment's number as a link in serial red, and cuts no reference short", async () => {
+    const long = "QWERTYUIOP1234567890ABCDEFGHIJKLMNOP";
+    mockApi({ ...people, "GET /api/v1/payments": () => list([{ ...payment, reference: long }]) });
+    open("/payments", VIEW_ALL);
+    const link = await screen.findByRole("link", { name: "RC-000088" });
+    expect(link).toHaveAttribute("href", `/payments/${PAYMENT}`);
+    expect(link.querySelector(".text-serial")).not.toBeNull();
+    expect(screen.getByText(long)).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Payments" }).querySelector(".truncate, [title]")).toBeNull();
+  });
+
+  it("opens a payment that leads back to the list as it was left, filters and page kept", async () => {
+    mockApi({
+      ...people,
+      "GET /api/v1/payments": () => list([payment], 40),
+      [`GET /api/v1/payments/${PAYMENT}`]: () => payment,
+    });
+    const { router } = open("/payments?status=pending&page=2", VIEW_ALL);
+    await userEvent.click(await screen.findByRole("link", { name: "RC-000088" }));
+
+    await screen.findByRole("heading", { name: "Payment RC-000088" });
+    expect(router.state.location.pathname).toBe(`/payments/${PAYMENT}`);
+    expect(screen.getByRole("link", { name: "Payments" })).toHaveAttribute(
+      "href",
+      "/payments?status=pending&page=2",
+    );
+  });
+
+  it("writes a customer's name in the one look for a link", async () => {
+    mockApi({ ...people, "GET /api/v1/payments": () => list([payment], 1, {}) });
+    open("/payments", [...VIEW_ALL]);
+    const links = await screen.findAllByRole("link", { name: ref.name });
+    for (const link of links) expect(link).toHaveClass("decoration-carbon-soft", "aria-[current]:font-bold");
+  });
+
+  it("sends a From or To only when it is a day, and says what to choose on the customer filter", async () => {
+    const api = mockApi({ ...people, "GET /api/v1/payments": () => list([payment]) });
+    open("/payments?from=2026-12-01&to=2026-12-1", VIEW_ALL);
+    await screen.findByRole("link", { name: "RC-000088" });
+    const asked = Object.fromEntries(api.to("GET /api/v1/payments")[0]?.url.searchParams ?? []);
+    expect(asked).toMatchObject({ date_from: "2026-12-01" });
+    expect(asked).not.toHaveProperty("date_to");
+    expect(screen.getByLabelText("Customer")).toHaveTextContent("Choose a customer");
   });
 
   it("puts a chosen filter in the address and goes back to the first page", async () => {
@@ -247,7 +308,9 @@ describe("recording a payment", () => {
     customer_id: CUSTOMER,
     code: ref.code,
     name: ref.name,
+    // No minus sign, yet paid ahead: the page says what the API's standing says, not what the sign does.
     balance: "9000.00",
+    standing: "paid_ahead",
     oldest_unpaid_at: null,
     overdue: "0.00",
     route: null,
@@ -297,12 +360,31 @@ describe("recording a payment", () => {
     expect(api.calls.map((call) => call.url.pathname)).toEqual([`/api/v1/customers/${CUSTOMER}`]);
   });
 
-  it("shows the balance beside the customer, in the API's words", async () => {
+  it("says how the customer stands from the API's standing, not from the sign of the balance", async () => {
     mockApi(lookups);
     open(`/payments/new?customer=${CUSTOMER}`, MAY);
-    expect(await screen.findByText(/Positive: owes\. Negative: paid ahead\./)).toBeInTheDocument();
+    expect(await screen.findByText(/^Paid ahead\. Balance in KSh:/)).toBeInTheDocument();
+    expect(screen.queryByText(/Positive: owes/)).not.toBeInTheDocument();
     expect(screen.getByText("9,000.00")).toBeInTheDocument();
     expect(screen.getByRole("table", { name: `Unpaid invoices for ${ref.name}` })).toBeInTheDocument();
+  });
+
+  it("leaves the customer to the API: nothing chosen is sent as it is, and the API's words are beside the field", async () => {
+    const api = mockApi({
+      ...lookups,
+      "POST /api/v1/payments": () =>
+        refusal(422, "invalid_request", "This is required.", [
+          { field: "customer_id", message: "This is required." },
+        ]),
+    });
+    open("/payments/new", MAY);
+    const field = await screen.findByLabelText("Customer");
+    expect(field).toHaveTextContent("Choose a customer");
+    await userEvent.type(screen.getByLabelText(/^Amount$/), "100.00");
+    await userEvent.click(screen.getByRole("button", { name: "Record payment" }));
+
+    await waitFor(() => expect(field).toHaveAccessibleDescription(/This is required\./));
+    expect(api.to("POST /api/v1/payments")[0]?.body).toMatchObject({ customer_id: "" });
   });
 
   it("starts the amount and the row at the invoice's outstanding when it arrives from an order", async () => {
@@ -323,7 +405,7 @@ describe("recording a payment", () => {
     });
   });
 
-  it("puts what the API says about a row beside that row, keeps what was typed, and asks for the invoices again", async () => {
+  it("puts what the API says about a row beside that row, keeps what was typed, and reads the invoices again by itself", async () => {
     const api = mockApi({
       ...lookups,
       "POST /api/v1/payments": () =>
@@ -395,6 +477,23 @@ describe("recording a payment", () => {
     expect(body).not.toHaveProperty("maturity_date");
   });
 
+  it("does not send a banking date typed for a cheque once the method is another", async () => {
+    const api = mockApi({ ...lookups, "POST /api/v1/payments": () => payment });
+    open(`/payments/new?customer=${CUSTOMER}`, MAY);
+    await userEvent.type(await screen.findByLabelText(/^Amount$/), "100.00");
+    await userEvent.selectOptions(screen.getByLabelText("Method"), "Cheque");
+    await userEvent.type(screen.getByLabelText(/^Cheque number/), "000123");
+    await userEvent.type(screen.getByLabelText(/^Date it can be banked/), "2027-01-05");
+    await userEvent.selectOptions(screen.getByLabelText("Method"), "M-Pesa");
+    await userEvent.type(screen.getByLabelText(/^M-Pesa code/), "TEST12345X");
+    await userEvent.click(screen.getByRole("button", { name: "Record payment" }));
+
+    await waitFor(() => expect(api.to("POST /api/v1/payments")).toHaveLength(1));
+    const body = api.to("POST /api/v1/payments")[0]?.body as Record<string, unknown>;
+    expect(body).toMatchObject({ method: "mpesa", reference: "TEST12345X" });
+    expect(body).not.toHaveProperty("maturity_date");
+  });
+
   it("says when there are more unpaid invoices than the page shows, and when there are none", async () => {
     mockApi({
       ...lookups,
@@ -426,7 +525,9 @@ describe("one payment", () => {
     mockApi(read);
     open(`/payments/${PAYMENT}`, ACCOUNTS);
 
-    expect(await screen.findByRole("heading", { name: "Payment RC-000088" })).toBeInTheDocument();
+    const heading = await screen.findByRole("heading", { name: "Payment RC-000088" });
+    // The number in the heading is in serial red.
+    expect(within(heading).getByText("RC-000088")).toHaveClass("text-serial");
     expect(screen.getByText("Waiting")).toBeInTheDocument();
     expect(screen.getByText("17 Dec, W. Kamau")).toBeInTheDocument();
     expect(screen.getAllByText("4,000.00").length).toBeGreaterThan(0);
@@ -588,14 +689,95 @@ describe("one payment", () => {
     expect(screen.getByRole("link", { name: "Back to payments" })).toHaveAttribute("href", "/payments");
   });
 
-  it("says that nothing was set against an invoice, as the case may be", async () => {
+  it("says that nothing was set against an invoice, and shows only the API's figure for what stayed on the account", async () => {
     mockApi({
       [`GET /api/v1/payments/${PAYMENT}`]: () => ({ ...payment, allocations: [], unallocated: "4000.00" }),
     });
     open(`/payments/${PAYMENT}`, VIEW);
-    expect(
-      await screen.findByText(/The whole amount is on the customer's account as paid ahead\./),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Nothing was set against an invoice.")).toBeInTheDocument();
+    // Not a claim of the page's own: the figure is the API's.
+    expect(screen.queryByText(/The whole amount is on/)).not.toBeInTheDocument();
+    const line = screen.getByText(/paid ahead \(KSh\)/).closest("p");
+    expect(line).toHaveTextContent("4,000.00");
+  });
+
+  it("shows the API's 0.00 for a rejected payment, not what the rows would leave", async () => {
+    mockApi({
+      [`GET /api/v1/payments/${PAYMENT}`]: () => ({
+        ...payment,
+        status: "rejected",
+        review_note: "Not on the statement.",
+        reviewed_at: "2026-12-18T07:00:00Z",
+        reviewed_by: { id: "x", full_name: "Njeri Mwangi" },
+        reviewed_by_id: "x",
+        unallocated: "0.00",
+      }),
+    });
+    open(`/payments/${PAYMENT}`, VIEW);
+    const line = (await screen.findByText(/paid ahead \(KSh\)/)).closest("p");
+    expect(line).toHaveTextContent("0.00");
+    expect(line).not.toHaveTextContent("500.00");
+  });
+
+  it("keeps a payment on screen when a later refresh of it fails", async () => {
+    let fail = false;
+    mockApi({
+      [`GET /api/v1/payments/${PAYMENT}`]: () =>
+        fail ? refusal(500, "server_error", "The server had a problem.") : payment,
+      [`POST /api/v1/payments/${PAYMENT}/confirm`]: () => {
+        fail = true;
+        return { ...payment, status: "confirmed" };
+      },
+    });
+    open(`/payments/${PAYMENT}`, ACCOUNTS);
+    await userEvent.click(await screen.findByRole("button", { name: "Confirm payment" }));
+    await userEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "Confirm payment" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByText("The server had a problem.")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Payment RC-000088" })).toBeInTheDocument();
+  });
+
+  it("sends a rejection's reason trimmed, so spaces alone are not a reason, and stops the reason at 500 characters", async () => {
+    const api = mockApi({
+      ...read,
+      [`POST /api/v1/payments/${PAYMENT}/reject`]: () =>
+        refusal(422, "invalid_request", "Use at least 3 characters.", [
+          { field: "note", message: "Use at least 3 characters." },
+        ]),
+    });
+    open(`/payments/${PAYMENT}`, ACCOUNTS);
+    await userEvent.click(await screen.findByRole("button", { name: "Reject payment" }));
+    const dialog = await screen.findByRole("dialog");
+    const reason = within(dialog).getByLabelText("Reason");
+    expect(reason).toHaveAttribute("maxlength", "500");
+    await userEvent.type(reason, "   ");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Reject payment" }));
+    await waitFor(() => expect(api.to(`POST /api/v1/payments/${PAYMENT}/reject`)).toHaveLength(1));
+    expect(api.to(`POST /api/v1/payments/${PAYMENT}/reject`)[0]?.body).toEqual({ note: "" });
+  });
+
+  it("does not close the dialog while the decision is on its way", async () => {
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    mockApi({
+      ...read,
+      [`POST /api/v1/payments/${PAYMENT}/confirm`]: async () => {
+        await held;
+        return { ...payment, status: "confirmed" };
+      },
+    });
+    open(`/payments/${PAYMENT}`, ACCOUNTS);
+    await userEvent.click(await screen.findByRole("button", { name: "Confirm payment" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm payment" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    release();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("is not shown, and asks the API for nothing, to a role that may not see payments", async () => {

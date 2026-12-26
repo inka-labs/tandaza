@@ -2,7 +2,7 @@
 // invoices it was set against, and, for accounts, the decision. Everything shown is from one read.
 
 import { useId, useState } from "react";
-import { Link, useLocation, useParams } from "react-router";
+import { useLocation, useParams } from "react-router";
 import {
   useConfirmPayment,
   useReadPayment,
@@ -31,9 +31,11 @@ import {
   Problem,
   paymentStamp,
   Serial,
+  SerialLink,
   Skeleton,
   Stamp,
   Textarea,
+  TextLink,
   When,
 } from "@/ui";
 import { methodName, referenceLabel } from "./words";
@@ -63,7 +65,8 @@ export function PaymentPage() {
   if (payment.error instanceof ApiError && payment.error.status === 404) {
     return <NotFoundPage title="Payment not found" back={list} />;
   }
-  if (payment.error) {
+  // A failed refresh of a payment already on screen leaves it there.
+  if (payment.error && !payment.data) {
     return (
       <Page title="Payment" back={list}>
         <Panel>
@@ -105,12 +108,7 @@ export function PaymentPage() {
       fill: true,
       cell: (row) =>
         can("orders.view_all") ? (
-          <Link
-            to={`/orders/${row.order_id}`}
-            className="rounded-sm underline decoration-serial/35 underline-offset-4 hover:decoration-serial"
-          >
-            <Serial>{row.order.number}</Serial>
-          </Link>
+          <SerialLink to={`/orders/${row.order_id}`}>{row.order.number}</SerialLink>
         ) : (
           <Serial>{row.order.number}</Serial>
         ),
@@ -127,6 +125,11 @@ export function PaymentPage() {
   return (
     <Page
       title={`Payment ${record.number}`}
+      heading={
+        <>
+          Payment <Serial>{record.number}</Serial>
+        </>
+      }
       back={list}
       actions={
         decidable ? (
@@ -155,12 +158,7 @@ export function PaymentPage() {
           <Facts columns={2}>
             <Fact label="Customer">
               {can("customers.view") ? (
-                <Link
-                  to={`/customers/${record.customer_id}`}
-                  className="font-semibold text-carbon underline decoration-carbon-soft underline-offset-4 hover:decoration-carbon"
-                >
-                  {record.customer.name}
-                </Link>
+                <TextLink to={`/customers/${record.customer_id}`}>{record.customer.name}</TextLink>
               ) : (
                 record.customer.name
               )}{" "}
@@ -213,16 +211,17 @@ export function PaymentPage() {
                 <Empty title="No invoice">
                   {record.status === "rejected"
                     ? "Nothing was set against an invoice."
-                    : "Nothing was set against an invoice. The whole amount is on the customer's account as paid ahead."}
+                    : "Nothing was set against an invoice."}
                 </Empty>
               }
             />
-            {record.status !== "rejected" && record.allocations.length > 0 ? (
-              <p className="border-t border-rule px-4 py-3">
-                <span className="text-ink-2">Left on the customer's account as paid ahead: </span>
-                <Money value={record.unallocated} className="font-semibold" /> {currencyLabel}
-              </p>
-            ) : null}
+            {/* The API's figure: 0.00 for a rejected payment, so the page need not know which is which. */}
+            <p className="border-t border-rule px-4 py-3">
+              <span className="text-ink-2">
+                Left on the customer's account as paid ahead ({currencyLabel}):{" "}
+              </span>
+              <Money value={record.unallocated} className="font-semibold" />
+            </p>
           </Panel>
           <div className="flex flex-wrap items-center gap-3">
             {can("balances.view") ? (
@@ -235,7 +234,7 @@ export function PaymentPage() {
         </div>
       </div>
 
-      {/* Stays up while the person reads what went wrong, even if the refetch has since ended the decision. */}
+      {/* Stays up while the person reads what went wrong, even if the page behind it has since been read again. */}
       {deciding ? (
         <DecisionDialog
           kind={deciding}
@@ -245,7 +244,6 @@ export function PaymentPage() {
             setJustDecided(true);
             setDeciding(null);
           }}
-          onStale={() => void payment.refetch()}
         />
       ) : null}
     </Page>
@@ -257,12 +255,10 @@ interface DecisionDialogProps {
   payment: PaymentRead;
   onClose: () => void;
   onDecided: () => void;
-  /** The payment is not as the page thought it was: ask for it again. */
-  onStale: () => void;
 }
 
 /** Confirming (a note, if any) or rejecting (a reason, needed). Mounted only while it is open. */
-function DecisionDialog({ kind, payment, onClose, onDecided, onStale }: DecisionDialogProps) {
+function DecisionDialog({ kind, payment, onClose, onDecided }: DecisionDialogProps) {
   const { currencyLabel } = useCompany();
   const formId = useId();
   const [text, setText] = useState("");
@@ -278,14 +274,8 @@ function DecisionDialog({ kind, payment, onClose, onDecided, onStale }: Decision
         notify.done(`Payment ${payment.number} ${rejecting ? "rejected" : "confirmed"}`);
         onDecided();
       },
-      onError: (error: unknown) => {
-        // Someone else decided first, or the payment is gone: what is behind this dialog is out of date.
-        if (error instanceof ApiError && (error.code === "wrong_status" || error.code === "not_found")) {
-          onStale();
-        }
-      },
     };
-    if (rejecting) reject.mutate({ paymentId: payment.id, data: { note: text } }, options);
+    if (rejecting) reject.mutate({ paymentId: payment.id, data: { note } }, options);
     else confirm.mutate({ paymentId: payment.id, data: note ? { note } : {} }, options);
   }
 
@@ -299,7 +289,8 @@ function DecisionDialog({ kind, payment, onClose, onDecided, onStale }: Decision
       title={rejecting ? "Reject this payment" : "Confirm this payment"}
       description={
         <>
-          {payment.number}, {payment.customer.name}, <Money value={payment.amount} /> {currencyLabel}
+          {payment.number}, {payment.customer.name}, amount in {currencyLabel}:{" "}
+          <Money value={payment.amount} />
         </>
       }
       footer={
@@ -327,7 +318,7 @@ function DecisionDialog({ kind, payment, onClose, onDecided, onStale }: Decision
             required
             hint="Say what accounts found, for example: the M-Pesa code is not on the statement. The amount goes back on the customer's account."
           >
-            <Textarea value={text} onChange={(event) => setText(event.target.value)} />
+            <Textarea value={text} maxLength={500} onChange={(event) => setText(event.target.value)} />
           </Field>
         ) : (
           <Field label="Note (optional)" name="note">

@@ -135,6 +135,30 @@ test("rejecting needs a reason, and the API's words about it are beside the fiel
   await expect(page.getByText("M-Pesa code not found on the statement.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Reject payment" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Confirm payment" })).toHaveCount(0);
+
+  // The API holds the decision and the reason as written, and has put nothing of it on the account.
+  const stored = await api.get<{
+    status: string;
+    review_note: string;
+    unallocated: string;
+    reviewed_by: { full_name: string } | null;
+  }>(`/api/v1/payments/${waiting.id}`);
+  expect(stored).toMatchObject({
+    status: "rejected",
+    review_note: "M-Pesa code not found on the statement.",
+    unallocated: "0.00",
+  });
+  expect(stored.reviewed_by).not.toBeNull();
+  await expect(page.getByText("paid ahead (KSh): 0.00", { exact: false })).toBeVisible();
+
+  // On a list of rejected payments the API's sums skip them, so none are shown over the rows; on the
+  // whole list they are.
+  await page.goto("/payments?status=rejected");
+  const table = page.getByRole("table", { name: "Payments" });
+  await expect(table.getByRole("link", { name: waiting.number })).toBeVisible();
+  await expect(page.getByText("Amount, not counting rejected")).toHaveCount(0);
+  await page.goto("/payments");
+  await expect(page.getByText("Amount, not counting rejected")).toBeVisible();
 });
 
 test("what the server refuses on the form is said beside the invoice row, with everything typed kept", async ({
@@ -162,6 +186,54 @@ test("what the server refuses on the form is said beside the invoice row, with e
   await expect(page.getByLabel(/^Amount$/)).toHaveValue("99999999.00");
   await expect(page.getByLabel(/^M-Pesa code/)).toHaveValue("TEST99999Z");
   await expect(page).toHaveURL(/\/payments\/new/);
+});
+
+test("a customer left out is refused in the API's words beside the customer field", async ({
+  page,
+  person,
+  signIn,
+}) => {
+  await signIn("/payments/new", await person("Accountant"));
+
+  await page.getByLabel(/^Amount$/).fill("100.00");
+  await page.getByRole("button", { name: "Record payment" }).click();
+
+  const customer = page.getByRole("button", { name: "Customer" });
+  await expect(customer).toHaveAttribute("aria-invalid", "true");
+  await expect(customer).toHaveAccessibleDescription(/This is required\./);
+  await expect(page.getByText("This is required.")).toHaveCount(1);
+  await expect(page.getByText("not a valid id", { exact: false })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/payments\/new/);
+  await expect(page.getByLabel(/^Amount$/)).toHaveValue("100.00");
+});
+
+test("an address with a malformed id is a page that is not found, not an error panel", async ({
+  page,
+  person,
+  signIn,
+}) => {
+  await signIn("/payments/abc", await person("Accountant"));
+
+  await expect(page.getByRole("heading", { name: "Payment not found" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to payments" })).toHaveAttribute("href", "/payments");
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("a payment opened from a filtered list leads back to that list as it was left", async ({
+  page,
+  api,
+  person,
+  signIn,
+}) => {
+  const customer = await newCustomer(api, "Zawadi Stores Ngong");
+  const waiting = await collect(api, customer.id, { method: "mpesa", reference: "BACKLINK01" });
+  await signIn(`/payments?status=pending&customer=${customer.id}`, await person("Accountant"));
+
+  await page.getByRole("table", { name: "Payments" }).getByRole("link", { name: waiting.number }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(waiting.number);
+  await page.getByRole("main").getByRole("link", { name: "Payments", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/payments\\?status=pending&customer=${customer.id}$`));
 });
 
 test("the copy button puts the invoice's outstanding amount in the field, as the server wrote it", async ({

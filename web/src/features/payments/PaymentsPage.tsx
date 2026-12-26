@@ -3,12 +3,12 @@
 
 import { keepPreviousData } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useLocation } from "react-router";
+import { useLocation } from "react-router";
 import { useReadCustomer } from "@/api/generated/endpoints/customers/customers";
 import { useListPayments } from "@/api/generated/endpoints/payments/payments";
 import { useListPeople } from "@/api/generated/endpoints/users/users";
 import type { PaymentMethod, PaymentRead, PaymentStatus } from "@/api/generated/model";
-import { formatDay, isId, useCan, useCompany, useListParams } from "@/lib";
+import { formatDay, isDay, isId, useCan, useCompany, useListParams } from "@/lib";
 import {
   Button,
   type Column,
@@ -28,21 +28,21 @@ import {
   paymentStamp,
   SearchBox,
   Select,
-  Serial,
+  SerialLink,
   Stamp,
+  TextLink,
+  Totals,
   When,
 } from "@/ui";
-import { countOf, findCustomers, METHODS, methodName, STATUSES } from "./words";
+import { findCustomers, METHODS, methodName, STATUSES } from "./words";
 
 // Every filter the list has, with what it holds when nothing is chosen.
 const FILTERS = { q: "", status: "", method: "", from: "", to: "", customer: "", by: "" };
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-
 export function PaymentsPage() {
   const can = useCan();
-  const { currencyLabel } = useCompany();
   const location = useLocation();
+  const { currencyLabel } = useCompany();
   const [filters, setFilter, paging] = useListParams(FILTERS);
   const allowed = can("payments.view");
   // Without view-all every row is the person's own: no waiting count, no one to filter by.
@@ -65,8 +65,8 @@ export function PaymentsPage() {
       method: METHODS.some((one) => one.value === filters.method)
         ? (filters.method as PaymentMethod)
         : undefined,
-      date_from: DAY.test(filters.from) ? filters.from : undefined,
-      date_to: DAY.test(filters.to) ? filters.to : undefined,
+      date_from: isDay(filters.from) ? filters.from : undefined,
+      date_to: isDay(filters.to) ? filters.to : undefined,
       customer_id: customerId,
       received_by_id: everyone && isId(filters.by) ? filters.by : undefined,
       limit: paging.limit,
@@ -94,6 +94,9 @@ export function PaymentsPage() {
         : null;
   const waitingCount = waiting.data?.total ?? 0;
   const totals = payments.data?.totals;
+  // The API sums only the payments that count, so on a list of rejected ones its sums would say
+  // nothing about the rows beneath them.
+  const showTotals = (payments.data?.total ?? 0) > 0 && filters.status !== "rejected";
 
   const columns: Column<PaymentRead>[] = [
     {
@@ -101,14 +104,9 @@ export function PaymentsPage() {
       header: "No.",
       essential: true,
       cell: (payment) => (
-        <Link
-          to={`/payments/${payment.id}`}
-          // So the payment's page can lead back to this list as it was left, filters and page kept.
-          state={{ from: `${location.pathname}${location.search}` }}
-          className="rounded-sm underline decoration-serial/35 underline-offset-4 hover:decoration-serial"
-        >
-          <Serial>{payment.number}</Serial>
-        </Link>
+        <SerialLink to={`/payments/${payment.id}`} state={{ from: `${location.pathname}${location.search}` }}>
+          {payment.number}
+        </SerialLink>
       ),
     },
     {
@@ -124,19 +122,11 @@ export function PaymentsPage() {
       cell: (payment) => (
         <>
           {can("customers.view") ? (
-            <Link
-              to={`/customers/${payment.customer_id}`}
-              title={payment.customer.name}
-              className="font-semibold text-carbon underline decoration-carbon-soft underline-offset-4 hover:decoration-carbon"
-            >
-              {payment.customer.name}
-            </Link>
+            <TextLink to={`/customers/${payment.customer_id}`}>{payment.customer.name}</TextLink>
           ) : (
-            <span className="font-semibold" title={payment.customer.name}>
-              {payment.customer.name}
-            </span>
+            <span className="font-semibold">{payment.customer.name}</span>
           )}
-          <span className="num block truncate text-sm text-ink-2">{payment.customer.code}</span>
+          <span className="num block text-sm text-ink-2">{payment.customer.code}</span>
         </>
       ),
     },
@@ -159,9 +149,7 @@ export function PaymentsPage() {
       header: "Reference",
       cell: (payment) =>
         payment.reference ? (
-          <span className="num block max-w-40 truncate" title={payment.reference}>
-            {payment.reference}
-          </span>
+          <span className="num block break-all">{payment.reference}</span>
         ) : (
           <span className="text-ink-2">{"\u2013"}</span>
         ),
@@ -205,12 +193,7 @@ export function PaymentsPage() {
           {waitingCount > 0 ? (
             <>
               {" \u00b7 "}
-              <Link
-                to="/payments?status=pending"
-                className="font-semibold text-carbon underline underline-offset-4 hover:decoration-2"
-              >
-                {waitingCount} waiting for accounts
-              </Link>
+              <TextLink to="/payments?status=pending">{waitingCount} waiting for accounts</TextLink>
             </>
           ) : null}
         </>
@@ -274,7 +257,7 @@ export function PaymentsPage() {
                 setFilter("customer", option?.id ?? "");
               }}
               search={findCustomers}
-              placeholder="Type a name or code"
+              placeholder="Choose a customer"
               searchPlaceholder="Type a name or code"
             />
           </Field>
@@ -298,20 +281,18 @@ export function PaymentsPage() {
         ) : null}
       </FilterBar>
 
-      {totals && payments.data && payments.data.total > 0 ? (
-        <p className="mb-3 text-ink-2">
-          <Money value={totals.amount} className="font-semibold text-ink" /> {currencyLabel} in{" "}
-          {countOf(totals.payments, "payment", "payments")}, not counting rejected ones
-          {totals.waiting > 0 ? (
-            <>
-              ; <Money value={totals.waiting_amount} /> of it still waiting
-            </>
-          ) : null}
-          .
-        </p>
-      ) : null}
-
       <Panel flush>
+        {totals && showTotals ? (
+          <Totals
+            items={[
+              { label: "Amount, not counting rejected", value: <Money value={totals.amount} /> },
+              { label: "Payments", value: <span className="num">{totals.payments}</span> },
+              ...(totals.waiting > 0
+                ? [{ label: "Of it, waiting", value: <Money value={totals.waiting_amount} /> }]
+                : []),
+            ]}
+          />
+        ) : null}
         <DataTable
           caption="Payments"
           columns={columns}
