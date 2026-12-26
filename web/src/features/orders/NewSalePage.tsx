@@ -1,0 +1,591 @@
+// A new sale: a customer, a van, and lines. The server prices every change as it is typed
+// (quote_order) and says whether the van can cover it; this page shows what comes back and never
+// works out a price, a tax, a total or a stock level itself.
+
+import { X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router";
+import { listCustomers, useReadCustomer } from "@/api/generated/endpoints/customers/customers";
+import { useListWarehouses } from "@/api/generated/endpoints/inventory/inventory";
+import { quoteOrder, useCreateOrder } from "@/api/generated/endpoints/orders/orders";
+import { useListPeople } from "@/api/generated/endpoints/users/users";
+import type { OrderDraft, OrderQuote, QuoteLine, SellableItem } from "@/api/generated/model";
+import { ApiError } from "@/api/http";
+import { isId, orNull, useCan, useCompany, useSession } from "@/lib";
+import {
+  Button,
+  type Column,
+  DataTable,
+  DecimalInput,
+  Empty,
+  Field,
+  Form,
+  FormActions,
+  FormSection,
+  LinkButton,
+  Money,
+  NoAccessPage,
+  notify,
+  Page,
+  Panel,
+  Picker,
+  type PickerOption,
+  Problem,
+  Quantity,
+  Select,
+  Skeleton,
+  Textarea,
+} from "@/ui";
+import { AddProducts } from "./AddProducts";
+import { placeName } from "./words";
+
+/** How long typing must pause before the sale is priced again. */
+const QUOTE_WAIT_MS = 400;
+
+interface Line {
+  /** The pack's id: a pack is on a sale once. */
+  key: string;
+  product_unit_id: string;
+  product_id: string;
+  product_name: string;
+  unit_name: string;
+  /** As typed. */
+  quantity: string;
+}
+
+async function findCustomers(query: string): Promise<PickerOption[]> {
+  const found = await listCustomers({ q: query || undefined, is_active: true, limit: 20 });
+  return found.items.map((customer) => ({ id: customer.id, label: customer.name, hint: customer.code }));
+}
+
+/** What the server said about each line of a quote, by line key, and about everything else. */
+function quoteProblems(error: unknown, sent: Line[]) {
+  const rows = new Map<string, string>();
+  const named = new Map<string, string>();
+  const loose: string[] = [];
+  if (error instanceof ApiError && error.status === 422) {
+    if (error.fields.length === 0) loose.push(error.detail);
+    for (const problem of error.fields) {
+      const match = /^lines\.(\d+)\./.exec(problem.field);
+      const line = match ? sent[Number(match[1])] : undefined;
+      if (line) {
+        if (!rows.has(line.key)) rows.set(line.key, problem.message);
+      } else if (problem.field === "customer_id" || problem.field === "warehouse_id") {
+        named.set(problem.field, problem.message);
+      } else {
+        loose.push(problem.message);
+      }
+    }
+  }
+  return { rows, named, loose };
+}
+
+const DASH = <span className="num text-ink-2">{"\u2014"}</span>;
+
+export function NewSalePage() {
+  const can = useCan();
+  const { currencyLabel } = useCompany();
+  const { user } = useSession();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const allowed = can("orders.create");
+  const seesEveryone = can("orders.view_all");
+
+  // One id for this form's whole life: a save sent twice is stored once.
+  const [orderId, setOrderId] = useState(() => crypto.randomUUID());
+
+  const places = useListWarehouses({ is_active: true, limit: 200 }, { query: { enabled: allowed } });
+  const people = useListPeople(
+    { can: "orders.create", limit: 200 },
+    { query: { enabled: allowed && seesEveryone } },
+  );
+  const fromAddress = params.get("customer");
+  const preset = useReadCustomer(isId(fromAddress) ? fromAddress : "", {
+    query: { enabled: allowed && isId(fromAddress) },
+  });
+
+  // What the person has chosen. Until they choose, the form offers what it can work out: the customer
+  // in the address, the one van the person is in charge of, and the rep of that van.
+  const [chosenCustomer, setChosenCustomer] = useState<PickerOption | null | undefined>(undefined);
+  const [chosenPlace, setChosenPlace] = useState<string | undefined>(undefined);
+  const [chosenRep, setChosenRep] = useState<string | undefined>(undefined);
+  const [note, setNote] = useState("");
+  const [lines, setLines] = useState<Line[]>([]);
+  const [adding, setAdding] = useState(false);
+  const [missingCustomer, setMissingCustomer] = useState(false);
+  const [focusKey, setFocusKey] = useState<string | null>(null);
+
+  const presetCustomer: PickerOption | null =
+    preset.data?.is_active && preset.data.id === fromAddress
+      ? { id: preset.data.id, label: preset.data.name, hint: preset.data.code }
+      : null;
+  const customer = chosenCustomer === undefined ? presetCustomer : chosenCustomer;
+
+  const myVans = places.data?.items.filter((one) => one.kind === "van" && one.assigned_user_id === user.id);
+  const ownVan = myVans?.length === 1 ? myVans[0] : undefined;
+  const placeId = chosenPlace ?? ownVan?.id ?? "";
+  const place = places.data?.items.find((one) => one.id === placeId);
+
+  const reps = people.data?.items;
+  const vanRep = place?.assigned_user_id;
+  const repId = chosenRep ?? (vanRep && reps?.some((one) => one.id === vanRep) ? vanRep : user.id);
+
+  // --- Pricing: ask the server whenever what is being sold changes, once typing pauses. ---
+  const sent = lines.filter((line) => line.quantity.trim() !== "");
+  const key =
+    customer && placeId && sent.length > 0
+      ? JSON.stringify({
+          customer_id: customer.id,
+          warehouse_id: placeId,
+          lines: sent.map((line) => ({
+            product_unit_id: line.product_unit_id,
+            quantity: line.quantity.trim(),
+          })),
+        } satisfies OrderDraft)
+      : "";
+  const [retry, setRetry] = useState(0);
+  const [answer, setAnswer] = useState<{ key: string; quote?: OrderQuote; error?: unknown } | null>(null);
+  const [lastQuote, setLastQuote] = useState<OrderQuote | null>(null);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `retry` only asks again.
+  useEffect(() => {
+    if (key === "") {
+      setLastQuote(null);
+      setAnswer(null);
+      return;
+    }
+    // The newest question's answer wins: an older one arriving late is dropped.
+    let current = true;
+    const timer = window.setTimeout(() => {
+      quoteOrder(JSON.parse(key) as OrderDraft).then(
+        (quote) => {
+          if (!current) return;
+          setLastQuote(quote);
+          setAnswer({ key, quote });
+        },
+        (error: unknown) => {
+          if (current) setAnswer({ key, error });
+        },
+      );
+    }, QUOTE_WAIT_MS);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+  }, [key, retry]);
+
+  const fresh = answer !== null && answer.key === key;
+  const refused = fresh && answer.error instanceof ApiError && answer.error.status === 422;
+  const failed = fresh && answer.error !== undefined && !refused;
+  const waiting = key !== "" && !fresh;
+  const problems = quoteProblems(refused ? answer.error : null, sent);
+  // What is shown: the last good answer, dimmed while a newer one is awaited, and nothing once refused.
+  const quote = refused || failed ? null : lastQuote;
+  const stale = waiting && quote !== null;
+  const quoteLines = new Map<string, QuoteLine>(quote?.lines.map((line) => [line.product_unit_id, line]));
+  const short = new Set(quote?.stock.filter((one) => !one.enough).map((one) => one.product_id));
+  const stockShort = quote !== null && !quote.can_confirm;
+
+  const create = useCreateOrder();
+  const intent = useRef<"draft" | "sell">("draft");
+
+  // The browser's own prompt when leaving a sale that has lines.
+  useEffect(() => {
+    if (lines.length === 0) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [lines.length]);
+
+  // After a pack is added, its quantity takes the keyboard.
+  useEffect(() => {
+    if (focusKey === null || !lines.some((line) => line.key === focusKey)) return;
+    document.querySelector<HTMLInputElement>(`[data-quantity="${CSS.escape(focusKey)}"]`)?.focus();
+    setFocusKey(null);
+  }, [focusKey, lines]);
+
+  if (!allowed) return <NoAccessPage />;
+
+  const waitingForChoices =
+    places.isPending || (isId(fromAddress) && preset.isPending) || (seesEveryone && people.isPending);
+  const loadFailed = places.error ?? (seesEveryone ? people.error : null);
+  if (waitingForChoices || loadFailed) {
+    return (
+      <Page title="New sale" back={{ to: "/orders", label: "Orders" }}>
+        <Panel>
+          {loadFailed ? (
+            <Problem error={loadFailed} onRetry={() => window.location.reload()} />
+          ) : (
+            <div className="flex flex-col gap-5" role="status" aria-label="Loading the form">
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-2/3" />
+              <Skeleton className="h-10 w-full" />
+            </div>
+          )}
+        </Panel>
+      </Page>
+    );
+  }
+
+  function addLine(item: SellableItem) {
+    setLines((now) =>
+      now.some((line) => line.key === item.product_unit_id)
+        ? now
+        : [
+            ...now,
+            {
+              key: item.product_unit_id,
+              product_unit_id: item.product_unit_id,
+              product_id: item.product_id,
+              product_name: item.product_name,
+              unit_name: item.unit_name,
+              quantity: "1",
+            },
+          ],
+    );
+    setFocusKey(item.product_unit_id);
+  }
+
+  function save(confirm: boolean) {
+    if (!customer) {
+      setMissingCustomer(true);
+      return;
+    }
+    create.mutate(
+      {
+        data: {
+          id: orderId,
+          customer_id: customer.id,
+          warehouse_id: placeId,
+          lines: lines.map((line) => ({
+            product_unit_id: line.product_unit_id,
+            quantity: line.quantity.trim(),
+          })),
+          note: orNull(note),
+          confirm,
+          ...(seesEveryone ? { rep_id: repId } : {}),
+        },
+      },
+      {
+        onSuccess: (order) => {
+          notify.done(confirm ? `${order.number} sold` : `${order.number} saved as a draft`);
+          void navigate(`/orders/${order.id}`, { state: { landed: confirm } });
+        },
+        onError: (error) => {
+          // Another order holds this id: the next try is a new document.
+          if (error instanceof ApiError && error.status === 409) setOrderId(crypto.randomUUID());
+          // The van's stock moved since the last price: look again.
+          if (error instanceof ApiError && error.code === "insufficient_stock") {
+            setAnswer(null);
+            setRetry((now) => now + 1);
+          }
+        },
+      },
+    );
+  }
+
+  const refusal = create.error instanceof ApiError ? create.error : null;
+  const sellDisabled = lines.length === 0 || waiting || failed || stockShort;
+  const lineColumns: Column<Line>[] = [
+    {
+      id: "product",
+      header: "Product",
+      essential: true,
+      fill: true,
+      cell: (line) => {
+        const priced = quoteLines.get(line.product_unit_id);
+        const name = priced?.product_name ?? line.product_name;
+        return (
+          <>
+            <span title={name} className="whitespace-normal md:whitespace-nowrap">
+              {name}
+            </span>
+            {short.has(line.product_id) ? (
+              <span className="text-sm font-semibold text-ink-red max-md:block md:ml-2">
+                Not enough stock
+              </span>
+            ) : null}
+          </>
+        );
+      },
+    },
+    {
+      id: "pack",
+      header: "Pack",
+      under: "product",
+      cell: (line) => quoteLines.get(line.product_unit_id)?.unit_name ?? line.unit_name,
+    },
+    {
+      id: "price",
+      header: `Price (${currencyLabel})`,
+      align: "end",
+      cell: (line) => {
+        const priced = quoteLines.get(line.product_unit_id);
+        return priced ? <Money value={priced.unit_price} /> : DASH;
+      },
+    },
+    {
+      id: "quantity",
+      header: "Quantity",
+      align: "end",
+      essential: true,
+      width: "6rem",
+      cell: (line) => (
+        <Field
+          label={`Quantity of ${line.product_name}, ${line.unit_name}`}
+          labelHidden
+          name={[`lines.${lines.indexOf(line)}.quantity`, `lines.${lines.indexOf(line)}.product_unit_id`]}
+          error={problems.rows.get(line.key)}
+        >
+          <DecimalInput
+            data-quantity={line.key}
+            value={line.quantity}
+            onChange={(event) => {
+              const quantity = event.target.value;
+              setLines((now) => now.map((one) => (one.key === line.key ? { ...one, quantity } : one)));
+            }}
+          />
+        </Field>
+      ),
+    },
+    {
+      id: "rate",
+      header: "Tax (%)",
+      align: "end",
+      cell: (line) => {
+        const priced = quoteLines.get(line.product_unit_id);
+        return priced ? <Quantity value={priced.tax_rate} /> : DASH;
+      },
+    },
+    {
+      id: "total",
+      header: `Total (${currencyLabel})`,
+      align: "end",
+      essential: true,
+      cell: (line) => {
+        const priced = quoteLines.get(line.product_unit_id);
+        return priced ? <Money value={priced.total} className={stale ? "opacity-60" : undefined} /> : DASH;
+      },
+    },
+    {
+      id: "remove",
+      header: <span className="sr-only">Remove</span>,
+      align: "end",
+      essential: true,
+      cell: (line) => (
+        <Button
+          size="sm"
+          variant="quiet"
+          aria-label={`Remove ${line.product_name}, ${line.unit_name}`}
+          onClick={() => setLines((now) => now.filter((one) => one.key !== line.key))}
+        >
+          <X aria-hidden="true" className="size-4 md:hidden" />
+          <span className="max-md:sr-only">Remove</span>
+        </Button>
+      ),
+    },
+  ];
+
+  return (
+    <Page title="New sale" back={{ to: "/orders", label: "Orders" }}>
+      <Form
+        error={create.error}
+        className="max-w-[64rem]"
+        // Enter in a field must not save the sale: there are two ways to save and the person picks one.
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
+        }}
+        onSubmit={() => save(intent.current === "sell")}
+      >
+        <Panel title="Sale">
+          <FormSection columns={2}>
+            <Field
+              label="Customer"
+              name="customer_id"
+              required
+              error={missingCustomer && !customer ? "Choose a customer." : problems.named.get("customer_id")}
+            >
+              <Picker
+                value={customer}
+                onChange={(option) => {
+                  setChosenCustomer(option);
+                  setMissingCustomer(false);
+                }}
+                search={findCustomers}
+                placeholder="Type a name or code"
+                searchPlaceholder="Type a name or code"
+              />
+            </Field>
+            <Field
+              label="Sold from"
+              name="warehouse_id"
+              required
+              error={problems.named.get("warehouse_id")}
+              hint={
+                places.data?.items.length === 0 && can("inventory.manage")
+                  ? "No active vans or warehouses. Add one under Inventory."
+                  : undefined
+              }
+            >
+              <Select value={placeId} onChange={(event) => setChosenPlace(event.target.value)}>
+                <option value="">Choose a van or warehouse</option>
+                {places.data?.items.map((one) => (
+                  <option key={one.id} value={one.id}>
+                    {placeName(one)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            {seesEveryone && reps ? (
+              <Field label="Sold by" name="rep_id" required>
+                <Select value={repId} onChange={(event) => setChosenRep(event.target.value)}>
+                  {reps.map((one) => (
+                    <option key={one.id} value={one.id}>
+                      {one.full_name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            ) : null}
+            <Field label="Note" name="note" hint="Optional. Shown on the order." className="sm:col-span-2">
+              <Textarea value={note} onChange={(event) => setNote(event.target.value)} />
+            </Field>
+          </FormSection>
+        </Panel>
+
+        <Panel title="Products on this sale" flush>
+          <DataTable
+            caption="Products on this sale"
+            columns={lineColumns}
+            rows={lines}
+            rowKey={(line) => line.key}
+            empty={<Empty title="No products yet">Use Add products below.</Empty>}
+          />
+          {adding ? null : (
+            <div className="border-t border-rule px-4 py-3">
+              <Button onClick={() => setAdding(true)}>Add products</Button>
+            </div>
+          )}
+        </Panel>
+
+        {adding ? (
+          <AddProducts
+            key={`${customer?.id ?? ""} ${placeId}`}
+            customerId={customer?.id}
+            warehouseId={placeId || undefined}
+            added={new Set(lines.map((line) => line.key))}
+            onAdd={addLine}
+            onFind={(item) => setFocusKey(item.product_unit_id)}
+            onClose={() => setAdding(false)}
+          />
+        ) : null}
+
+        <Panel title="Totals">
+          <div aria-busy={waiting || undefined} className="flex flex-col gap-3">
+            <dl className={`flex max-w-sm flex-col gap-1 ${stale ? "opacity-60" : ""}`}>
+              <Total label={`Subtotal (${currencyLabel})`} value={quote?.subtotal} />
+              <Total label={`Tax (${currencyLabel})`} value={quote?.tax_total} />
+              <Total label={`Total (${currencyLabel})`} value={quote?.total} strong />
+            </dl>
+            {quote ? <p className="text-sm text-ink-2">Prices from {quote.price_list.name}</p> : null}
+            {problems.loose.map((message) => (
+              <p key={message} role="alert" className="font-medium text-ink-red">
+                {message}
+              </p>
+            ))}
+            {failed ? (
+              <Problem
+                error={answer?.error}
+                onRetry={() => {
+                  setAnswer(null);
+                  setRetry((now) => now + 1);
+                }}
+              />
+            ) : null}
+            {quote ? (
+              <div className={stale ? "opacity-60" : undefined}>
+                {quote.can_confirm ? (
+                  <p>Stock is there for every product.</p>
+                ) : (
+                  <div role="alert">
+                    <h3 className="font-bold text-ink-red">Not enough stock</h3>
+                    <ul className="mt-1 flex flex-col gap-1">
+                      {quote.stock
+                        .filter((one) => !one.enough)
+                        .map((one) => (
+                          <li key={one.product_id}>
+                            {one.product_name}: on hand <Quantity value={one.on_hand} unit={one.base_unit} />,
+                            needed <Quantity value={one.needed} unit={one.base_unit} />
+                          </li>
+                        ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            ) : null}
+          </div>
+        </Panel>
+
+        {refusal?.code === "insufficient_stock" ? (
+          <p role="status" className="font-medium">
+            Nothing was saved. Save as a draft instead, or change the quantities.
+          </p>
+        ) : null}
+        {refusal?.code === "offline" ? (
+          <p role="status" className="font-medium">
+            The sale may not have reached the server. Try again: it will not be recorded twice.
+          </p>
+        ) : null}
+
+        <FormActions>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={sellDisabled}
+            loading={create.isPending && intent.current === "sell"}
+            onClick={() => {
+              intent.current = "sell";
+            }}
+          >
+            Sell now
+          </Button>
+          <Button
+            type="submit"
+            disabled={lines.length === 0}
+            loading={create.isPending && intent.current === "draft"}
+            onClick={() => {
+              intent.current = "draft";
+            }}
+          >
+            Save as draft
+          </Button>
+          <LinkButton to="/orders" variant="quiet">
+            Cancel
+          </LinkButton>
+          <span role="status" className="text-sm font-medium text-ink-2">
+            {stockShort ? "Not enough stock" : waiting && lines.length > 0 ? "Checking the stock" : ""}
+          </span>
+        </FormActions>
+      </Form>
+    </Page>
+  );
+}
+
+function Total({
+  label,
+  value,
+  strong = false,
+}: {
+  label: string;
+  value: string | undefined;
+  strong?: boolean;
+}) {
+  return (
+    <div className="flex items-baseline justify-between gap-6">
+      <dt className="text-ink-2">{label}</dt>
+      <dd className={strong ? "text-lg font-bold" : "font-medium"}>
+        {value === undefined ? DASH : <Money value={value} />}
+      </dd>
+    </div>
+  );
+}
