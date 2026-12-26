@@ -1,4 +1,4 @@
-import type { ProductRead, ProductUnitRead } from "@/api/generated/model";
+import type { ProductRead } from "@/api/generated/model";
 import { StockEntryType, WarehouseKind } from "@/api/generated/model";
 
 /** The seven kinds of stock movement, in the trade's words, in the order the filter offers them. */
@@ -60,20 +60,10 @@ export function isKind(value: string): value is WarehouseKind {
   return KINDS.some((one) => one.value === value);
 }
 
-/** Whether a unit is the one stock is counted in: the API gives it the size one ("1.000"). Text, not arithmetic. */
-export function isBaseUnit(unit: ProductUnitRead): boolean {
-  return /^0*1(\.0*)?$/.test(unit.factor);
-}
-
-/** A product's packs with the base unit first, as the Pack select offers them. */
-export function packsOf(product: ProductRead): ProductUnitRead[] {
-  return [...product.units.filter(isBaseUnit), ...product.units.filter((unit) => !isBaseUnit(unit))];
-}
-
-/** What to send as `product_unit_id`: nothing for the base unit, the pack's id otherwise. */
+/** What to send as `product_unit_id`: nothing for the smallest pack (the API's `is_base`), the pack's id otherwise. */
 export function packToSend(product: ProductRead, unitId: string): string | undefined {
   const unit = product.units.find((one) => one.id === unitId);
-  return unit && !isBaseUnit(unit) ? unit.id : undefined;
+  return unit && !unit.is_base ? unit.id : undefined;
 }
 
 export function newId(): string {

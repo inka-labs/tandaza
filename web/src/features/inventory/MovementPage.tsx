@@ -6,7 +6,7 @@ import { useEffect } from "react";
 import { useSearchParams } from "react-router";
 import { useListStockMovement, useListWarehouses } from "@/api/generated/endpoints/inventory/inventory";
 import type { StockMovementRead } from "@/api/generated/model";
-import { isId, todayIn, useCan, useCompany, useListParams } from "@/lib";
+import { isDay, isId, todayIn, useCan, useCompany, useListParams } from "@/lib";
 import {
   Button,
   type Column,
@@ -29,7 +29,7 @@ export function MovementPage() {
   const { timezone } = useCompany();
   const today = todayIn(timezone);
   // The period starts with the month and ends today, until the person chooses another.
-  const defaults = { q: "", warehouse: "", from: `${today.slice(0, 8)}01`, to: today };
+  const defaults = { q: "", warehouse: "", product: "", from: `${today.slice(0, 8)}01`, to: today };
   const [filters, setFilter, paging] = useListParams(defaults, 50);
   const [searchParams, setSearchParams] = useSearchParams();
   const allowed = can("inventory.view");
@@ -51,12 +51,14 @@ export function MovementPage() {
     }
   }, [allowed, searchParams, setSearchParams, defaults.from, defaults.to]);
 
-  const bothDates = filters.from !== "" && filters.to !== "";
+  const product = isId(filters.product) ? filters.product : undefined;
+  const bothDates = isDay(filters.from) && isDay(filters.to);
   const movement = useListStockMovement(
     {
-      date_from: filters.from,
-      date_to: filters.to,
+      date_from: isDay(filters.from) ? filters.from : "",
+      date_to: isDay(filters.to) ? filters.to : "",
       warehouse_id: isId(filters.warehouse) ? filters.warehouse : undefined,
+      product_id: product,
       q: filters.q || undefined,
       limit: paging.limit,
       offset: paging.offset,
@@ -67,14 +69,16 @@ export function MovementPage() {
 
   if (!allowed) return <NoAccessPage />;
 
-  const filtered = filters.warehouse !== "" || filters.q !== "";
+  const filtered = filters.warehouse !== "" || filters.q !== "" || filters.product !== "";
+  // The address carries only the product's id; its name is on the first row the API sends back.
+  const chosenProduct = product ? (movement.data?.items[0]?.product_name ?? "selected product") : null;
 
   const columns: Column<StockMovementRead>[] = [
     {
       id: "warehouse",
       header: "Warehouse",
       under: "product",
-      cell: (row) => <span title={row.warehouse_name}>{row.warehouse_name}</span>,
+      cell: (row) => row.warehouse_name,
     },
     {
       id: "product",
@@ -82,9 +86,9 @@ export function MovementPage() {
       essential: true,
       fill: true,
       cell: (row) => (
-        <span className="flex flex-col leading-tight" title={row.product_name}>
-          <span className="truncate font-medium">{row.product_name}</span>
-          <span className="num truncate text-sm text-ink-2">{row.sku}</span>
+        <span className="flex flex-col leading-tight">
+          <span className="font-medium">{row.product_name}</span>
+          <span className="num text-sm text-ink-2">{row.sku}</span>
         </span>
       ),
     },
@@ -92,33 +96,33 @@ export function MovementPage() {
       id: "opening",
       header: "Opening",
       align: "end",
-      cell: (row) => <Quantity value={row.opening} />,
+      cell: (row) => <Quantity value={row.opening} unit={row.base_unit} />,
     },
     {
       id: "received",
       header: "Received",
       align: "end",
-      cell: (row) => <Quantity value={row.received} />,
+      cell: (row) => <Quantity value={row.received} unit={row.base_unit} />,
     },
     {
       id: "issued",
       header: "Issued",
       align: "end",
-      cell: (row) => <Quantity value={row.issued} />,
+      cell: (row) => <Quantity value={row.issued} unit={row.base_unit} />,
     },
     {
       id: "closing",
       header: "Closing",
       align: "end",
       essential: true,
-      cell: (row) => <Quantity value={row.closing} />,
+      cell: (row) => <Quantity value={row.closing} unit={row.base_unit} />,
     },
   ];
 
   return (
-    <Page title="Stock movement" meta="Counted in each product's base unit">
+    <Page title="Stock movement" meta="Counted in each product's smallest pack">
       <FilterBar
-        active={filters.warehouse !== "" ? 1 : 0}
+        active={(filters.warehouse !== "" ? 1 : 0) + (filters.product !== "" ? 1 : 0)}
         search={
           <SearchBox
             value={filters.q}
@@ -148,8 +152,13 @@ export function MovementPage() {
             ))}
           </Select>
         </Field>
+        {chosenProduct ? (
+          <Button size="sm" onClick={() => setFilter("product", "")}>
+            Product: {chosenProduct} (remove)
+          </Button>
+        ) : null}
         {filtered ? (
-          <Button variant="quiet" onClick={() => setFilter({ q: "", warehouse: "" })}>
+          <Button variant="quiet" onClick={() => setFilter({ q: "", warehouse: "", product: "" })}>
             Clear filters
           </Button>
         ) : null}

@@ -1,8 +1,9 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ProductRead, StockBalanceRead, StockEntryRead, WarehouseRead } from "@/api/generated/model";
 import { mockApi, refusal, renderPage } from "@/test/app";
+import { notify } from "@/ui";
 import InventoryRoutes from "./routes";
 
 const VIEW = ["inventory.view"];
@@ -48,8 +49,8 @@ const tea: ProductRead = {
   category: null,
   category_id: null,
   units: [
-    { id: CARTON, name: "Carton", factor: "48.000", sold: false },
-    { id: PACKET, name: "Packet", factor: "1.000", sold: false },
+    { id: CARTON, name: "Carton", factor: "48.000", sold: false, is_base: false },
+    { id: PACKET, name: "Packet", factor: "1.000", sold: false, is_base: true },
   ],
 };
 
@@ -83,6 +84,7 @@ const entry = (change: Partial<StockEntryRead> = {}): StockEntryRead =>
     reference_type: "order",
     reference_id: "99999999-9999-4999-8999-999999999999",
     reference_number: "SO-000127",
+    document_number: null,
     note: null,
     created_by: { id: "a", full_name: "Mwende Mutua" },
     created_by_id: "a",
@@ -115,7 +117,7 @@ describe("stock on hand", () => {
     });
   });
 
-  it("shows the API's own split into packs, and tints a row that is running low, in words as well", async () => {
+  it("shows the API's own split into packs, and tints a row that is running low and stamps it LOW", async () => {
     mockApi({
       ...lists,
       "GET /api/v1/inventory/balances": () =>
@@ -127,9 +129,9 @@ describe("stock on hand", () => {
     if (!low || !plain) throw new Error("no rows");
     expect(low).toHaveTextContent("2 cartons, 4 packets");
     expect(low).toHaveTextContent("1 carton = 48 packets");
-    expect(within(low).getByText(/Running low/)).toBeInTheDocument();
+    expect(within(low).getByText("Low")).toBeInTheDocument();
     expect(low.className).toContain("bg-copy-yellow");
-    expect(within(plain).queryByText(/Running low/)).not.toBeInTheDocument();
+    expect(within(plain).queryByText("Low")).not.toBeInTheDocument();
     expect(plain.className).not.toContain("bg-copy-yellow");
   });
 
@@ -205,12 +207,35 @@ describe("stock movement", () => {
     expect(call.date_from).toMatch(/^\d{4}-\d{2}-01$/);
     expect(call.date_to).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(router.state.location.search).toContain(`from=${call.date_from}`);
-    expect(screen.getByText("35")).toBeInTheDocument();
+    // Every figure says what it is counted in.
+    const row = screen.getByText(tea.name).closest("tr");
+    if (!row) throw new Error("no row");
+    for (const text of ["10 packets", "30 packets", "5 packets", "35 packets"])
+      expect(row).toHaveTextContent(text);
+  });
+
+  it("narrows to the product the address names, sends it as product_id, and offers to remove it", async () => {
+    const api = mockApi({ ...lists, "GET /api/v1/inventory/movement": () => page([]) });
+    const { router } = open(`/inventory/movement?from=2026-12-01&to=2026-12-20&product=${TEA}`, VIEW);
+    await screen.findByText("No stock movement");
+    expect(asked(api.to("GET /api/v1/inventory/movement")[0])).toMatchObject({ product_id: TEA });
+    await userEvent.click(screen.getByRole("button", { name: /^Product: / }));
+    await waitFor(() => expect(router.state.location.search).not.toContain("product="));
+    await waitFor(() =>
+      expect(asked(api.to("GET /api/v1/inventory/movement").at(-1))).not.toHaveProperty("product_id"),
+    );
   });
 
   it("does not ask while a date is cleared, and says so", async () => {
     const api = mockApi({ ...lists, "GET /api/v1/inventory/movement": () => page([]) });
     open("/inventory/movement?from=&to=2026-12-20", VIEW);
+    expect(await screen.findByText("Choose both dates to see the movement.")).toBeInTheDocument();
+    expect(api.to("GET /api/v1/inventory/movement")).toHaveLength(0);
+  });
+
+  it("sends only a day for From and To, and asks for nothing while one is not a day", async () => {
+    const api = mockApi({ ...lists, "GET /api/v1/inventory/movement": () => page([]) });
+    open("/inventory/movement?from=2026-12-01&to=20-12-2026", VIEW);
     expect(await screen.findByText("Choose both dates to see the movement.")).toBeInTheDocument();
     expect(api.to("GET /api/v1/inventory/movement")).toHaveLength(0);
   });
@@ -227,6 +252,27 @@ describe("stock movement", () => {
 });
 
 describe("stock statement", () => {
+  it("asks for one stock document when the address names it, and sends no document otherwise", async () => {
+    const api = mockApi({ ...lists, "GET /api/v1/inventory/entries": () => page([]) });
+    const document = "abababab-abab-4bab-8bab-abababababab";
+    const first = open(`/inventory/entries?document=${document}`, VIEW);
+    await screen.findByText("Nothing matches");
+    expect(asked(api.to("GET /api/v1/inventory/entries")[0])).toMatchObject({ reference_id: document });
+    first.unmount();
+    open("/inventory/entries?document=not-an-id", VIEW);
+    await waitFor(() => expect(api.to("GET /api/v1/inventory/entries")).toHaveLength(2));
+    expect(asked(api.to("GET /api/v1/inventory/entries")[1])).not.toHaveProperty("reference_id");
+  });
+
+  it("leaves out a From and a To that are not days", async () => {
+    const api = mockApi({ ...lists, "GET /api/v1/inventory/entries": () => page([entry()]) });
+    open("/inventory/entries?from=yesterday&to=2026-13-45", VIEW);
+    await screen.findByText("Mwende Mutua");
+    const sent = asked(api.to("GET /api/v1/inventory/entries")[0]);
+    expect(sent).not.toHaveProperty("date_from");
+    expect(sent).not.toHaveProperty("date_to");
+  });
+
   it("asks for what the address says and leaves out a type that is not one", async () => {
     const api = mockApi({
       ...lists,
@@ -246,15 +292,37 @@ describe("stock statement", () => {
   it("links a sale to its order only for someone who may open every order", async () => {
     mockApi({ ...lists, "GET /api/v1/inventory/entries": () => page([entry()]) });
     const plain = open("/inventory/entries", VIEW);
-    expect(await screen.findByText("SO-000127")).toBeInTheDocument();
+    expect((await screen.findAllByText("SO-000127")).length).toBeGreaterThan(0);
     expect(screen.queryByRole("link", { name: "SO-000127" })).not.toBeInTheDocument();
     plain.unmount();
 
     open("/inventory/entries", [...VIEW, "orders.view_all"]);
-    expect(await screen.findByRole("link", { name: "SO-000127" })).toHaveAttribute(
+    expect((await screen.findAllByRole("link", { name: "SO-000127" }))[0]).toHaveAttribute(
       "href",
       "/orders/99999999-9999-4999-8999-999999999999",
     );
+  });
+
+  it("shows each stock document's number in serial red, linking to that document's lines", async () => {
+    const document = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd";
+    mockApi({
+      ...lists,
+      "GET /api/v1/inventory/entries": () =>
+        page([
+          entry({
+            entry_type: "receipt",
+            reference_type: "manual",
+            reference_id: document,
+            reference_number: null,
+            document_number: "GR-000012",
+            quantity: "5.000",
+          }),
+        ]),
+    });
+    open("/inventory/entries", VIEW);
+    const link = (await screen.findAllByRole("link", { name: "GR-000012" }))[0];
+    expect(link).toHaveAttribute("href", `/inventory/entries?document=${document}`);
+    expect(screen.getByRole("columnheader", { name: "No." })).toBeInTheDocument();
   });
 
   it("writes the type in words and keeps the sign the API sent", async () => {
@@ -284,7 +352,7 @@ describe("warehouses and vans", () => {
   it("shows active ones unless asked otherwise", async () => {
     const api = mockApi(all);
     open("/inventory/warehouses", VIEW);
-    await screen.findByText("Main store");
+    await screen.findAllByText("Main store");
     expect(asked(api.to("GET /api/v1/inventory/warehouses")[0])).toEqual({
       is_active: "true",
       limit: "50",
@@ -295,11 +363,12 @@ describe("warehouses and vans", () => {
   it("gives a role that may only look the list and nothing to change", async () => {
     mockApi(all);
     open("/inventory/warehouses", VIEW);
-    await screen.findByText("Main store");
+    await screen.findAllByText("Main store");
     expect(screen.queryByRole("link", { name: "Main store" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Add warehouse or van" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /^Load/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "See stock of Van 1" })).toHaveAttribute(
+    // jsdom drops the space `about` puts before the name; the browser tests assert it exactly.
+    expect(screen.getByRole("link", { name: "See stock Van 1" })).toHaveAttribute(
       "href",
       `/inventory/balances?warehouse=${VAN}`,
     );
@@ -336,6 +405,43 @@ describe("adding and changing a warehouse", () => {
       code: "VAN9",
       kind: "van",
     });
+  });
+
+  it("sends no rep for a warehouse, even after one was chosen for a van and the type changed", async () => {
+    const api = mockApi({
+      "GET /api/v1/people": () =>
+        page([{ id: "66666666-6666-4666-8666-666666666666", full_name: "Kamau Njoroge", role: "Sales Rep" }]),
+      "POST /api/v1/inventory/warehouses": () => van,
+    });
+    open("/inventory/warehouses/new", MANAGE);
+    await userEvent.type(await screen.findByLabelText("Name"), "Depot");
+    await userEvent.type(screen.getByLabelText("Code"), "DEP");
+    await userEvent.selectOptions(screen.getByLabelText("Type"), "Van");
+    await userEvent.click(screen.getByLabelText(/^Rep/));
+    await userEvent.click(await screen.findByText("Kamau Njoroge"));
+    await userEvent.selectOptions(screen.getByLabelText("Type"), "Warehouse");
+    await userEvent.click(screen.getByRole("button", { name: "Add warehouse" }));
+    await waitFor(() => expect(api.to("POST /api/v1/inventory/warehouses")).toHaveLength(1));
+    expect(api.to("POST /api/v1/inventory/warehouses")[0]?.body).toEqual({
+      name: "Depot",
+      code: "DEP",
+      kind: "warehouse",
+    });
+  });
+
+  it("says so and goes back to the list when the warehouse is gone by the time it is saved", async () => {
+    const problem = vi.spyOn(notify, "problem");
+    mockApi({
+      [`GET /api/v1/inventory/warehouses/${VAN}`]: () => van,
+      [`PATCH /api/v1/inventory/warehouses/${VAN}`]: () => refusal(404, "not_found", "Warehouse not found."),
+    });
+    const { router } = open(`/inventory/warehouses/${VAN}/edit`, MANAGE);
+    await userEvent.type(await screen.findByLabelText("Name"), " B");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/inventory/warehouses"));
+    expect((problem.mock.calls[0]?.[0] as { detail: string } | undefined)?.detail).toBe(
+      "Warehouse not found.",
+    );
   });
 
   it("puts the API's sentence about the code beside it and keeps what was typed", async () => {
@@ -413,7 +519,11 @@ describe("receiving stock", () => {
   }
 
   it("sends a delivery as one document, the pack left out for the base unit, and goes to the statement", async () => {
-    const api = mockApi({ ...lookups, "POST /api/v1/inventory/receipts": () => [entry()] });
+    const api = mockApi({
+      ...lookups,
+      "POST /api/v1/inventory/receipts": () => [entry({ document_number: "GR-000012" })],
+    });
+    const done = vi.spyOn(notify, "done");
     const { router } = open(`/inventory/receive?warehouse=${STORE}`, MANAGE);
     await screen.findByLabelText("Warehouse");
     await fillLine("2");
@@ -433,6 +543,7 @@ describe("receiving stock", () => {
     });
     expect(body.id).toMatch(/^[0-9a-f-]{36}$/);
     expect(body).not.toHaveProperty("occurred_at");
+    expect(done).toHaveBeenCalledWith("GR-000012 recorded");
   });
 
   it("sends the base unit as no pack at all", async () => {
@@ -447,6 +558,33 @@ describe("receiving stock", () => {
     });
     const sent = api.to("POST /api/v1/inventory/receipts")[0]?.body as { lines: object[] } | undefined;
     expect(sent?.lines[0]).not.toHaveProperty("product_unit_id");
+  });
+
+  it("counts a pack as the smallest by the API's is_base, whatever its size or place in the list", async () => {
+    const sachet: ProductRead = {
+      ...tea,
+      id: "00000000-0000-4000-8000-0000000000a9",
+      name: "Sachet Sugar",
+      units: [
+        { id: CARTON, name: "Carton", factor: "6.000", sold: false, is_base: false },
+        { id: PACKET, name: "Sachet", factor: "6.000", sold: false, is_base: true },
+      ],
+    };
+    const api = mockApi({
+      ...lists,
+      "GET /api/v1/catalog/products": () => page([sachet]),
+      "POST /api/v1/inventory/receipts": () => [entry()],
+    });
+    open(`/inventory/receive?warehouse=${STORE}`, MANAGE);
+    await screen.findByLabelText("Warehouse");
+    await userEvent.click(screen.getByLabelText(/^Product/));
+    await userEvent.click(await screen.findByText(sachet.name));
+    expect(screen.getByLabelText(/^Pack/)).toHaveValue(PACKET);
+    await userEvent.type(screen.getByLabelText(/^Quantity/), "4");
+    await userEvent.click(screen.getByRole("button", { name: "Record stock" }));
+    await waitFor(() => expect(api.to("POST /api/v1/inventory/receipts")).toHaveLength(1));
+    const sent = api.to("POST /api/v1/inventory/receipts")[0]?.body as { lines: object[] };
+    expect(sent.lines[0]).not.toHaveProperty("product_unit_id");
   });
 
   it("repeats the same id when the press is repeated, and makes a new one once something is changed", async () => {
@@ -489,7 +627,7 @@ describe("receiving stock", () => {
     await waitFor(() => expect(quantity).toHaveAccessibleDescription(/That quantity cannot be recorded\./));
   });
 
-  it("records a correction that takes stock out one line at a time, writing the minus sign and nothing more", async () => {
+  it("records a correction that takes stock out one line at a time, sending the direction and the quantity as typed", async () => {
     const api = mockApi({ ...lookups, "POST /api/v1/inventory/entries": () => entry() });
     const { router } = open(`/inventory/receive?warehouse=${STORE}`, MANAGE);
     await screen.findByLabelText("Warehouse");
@@ -503,10 +641,88 @@ describe("receiving stock", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/inventory/entries"));
     expect(api.to("POST /api/v1/inventory/entries")[0]?.body).toMatchObject({
       entry_type: "adjustment",
-      quantity: "-3",
+      quantity: "3",
+      direction: "out",
       product_id: TEA,
       warehouse_id: STORE,
     });
+  });
+
+  it("sends no direction for an opening count, even after a correction taking stock out was chosen and changed", async () => {
+    const api = mockApi({ ...lookups, "POST /api/v1/inventory/entries": () => entry() });
+    open(`/inventory/receive?warehouse=${STORE}`, MANAGE);
+    await screen.findByLabelText("Warehouse");
+    const kind = screen.getByLabelText("What are you recording?");
+    await userEvent.selectOptions(kind, "Correction after a count, damage or loss");
+    await fillLine("3", "Packet");
+    await userEvent.selectOptions(screen.getByLabelText(/^Direction/), "Take out of stock");
+    await userEvent.selectOptions(kind, "Opening count");
+    await userEvent.click(screen.getByRole("button", { name: "Record stock" }));
+    await waitFor(() => expect(api.to("POST /api/v1/inventory/entries")).toHaveLength(1));
+    const sent = api.to("POST /api/v1/inventory/entries")[0]?.body;
+    expect(sent).toMatchObject({ entry_type: "opening", quantity: "3" });
+    expect(sent).not.toHaveProperty("direction");
+  });
+
+  it("says each number when corrections are recorded line by line", async () => {
+    let issued = 0;
+    mockApi({
+      ...lookups,
+      "POST /api/v1/inventory/entries": () => {
+        issued += 1;
+        return entry({ document_number: `AJ-00000${issued}` });
+      },
+    });
+    const done = vi.spyOn(notify, "done");
+    open(`/inventory/receive?warehouse=${STORE}`, MANAGE);
+    await screen.findByLabelText("Warehouse");
+    await userEvent.selectOptions(
+      screen.getByLabelText("What are you recording?"),
+      "Correction after a count, damage or loss",
+    );
+    await fillLine("3", "Packet");
+    await userEvent.click(screen.getByRole("button", { name: "Add a product" }));
+    await userEvent.click(screen.getAllByLabelText(/^Product/)[1] as HTMLElement);
+    await userEvent.click(await screen.findByRole("option", { name: new RegExp(tea.name) }));
+    await userEvent.type(screen.getAllByLabelText(/^Quantity/)[1] as HTMLElement, "4");
+    await userEvent.click(screen.getByRole("button", { name: "Record stock" }));
+    await waitFor(() => expect(done).toHaveBeenCalledWith("AJ-000001, AJ-000002 recorded"));
+  });
+
+  it("stops a one-by-one run at a server fault, says so on the line, and keeps the same id for the next try", async () => {
+    const api = mockApi({
+      ...lookups,
+      "POST /api/v1/inventory/entries": () => refusal(500, "server_error", "The server had a problem."),
+    });
+    const { router } = open(`/inventory/receive?warehouse=${STORE}`, MANAGE);
+    await screen.findByLabelText("Warehouse");
+    await userEvent.selectOptions(screen.getByLabelText("What are you recording?"), "Opening count");
+    await fillLine("3", "Packet");
+    await userEvent.click(screen.getByRole("button", { name: "Record stock" }));
+    expect(await screen.findByText("Not recorded: try again.")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/inventory/receive");
+    await userEvent.click(screen.getByRole("button", { name: "Record stock" }));
+    await waitFor(() => expect(api.to("POST /api/v1/inventory/entries")).toHaveLength(2));
+    const ids = api.to("POST /api/v1/inventory/entries").map((call) => (call.body as { id: string }).id);
+    expect(ids[1]).toBe(ids[0]);
+  });
+
+  it("shows the API's sentence when a role is refused one line, and keeps the line", async () => {
+    const problem = vi.spyOn(notify, "problem");
+    mockApi({
+      ...lookups,
+      "POST /api/v1/inventory/entries": () => refusal(403, "forbidden", "Your role cannot record stock."),
+    });
+    const { router } = open(`/inventory/receive?warehouse=${STORE}`, MANAGE);
+    await screen.findByLabelText("Warehouse");
+    await userEvent.selectOptions(screen.getByLabelText("What are you recording?"), "Opening count");
+    await fillLine("3", "Packet");
+    await userEvent.click(screen.getByRole("button", { name: "Record stock" }));
+    await waitFor(() => expect(problem).toHaveBeenCalled());
+    expect((problem.mock.calls[0]?.[0] as { detail: string } | undefined)?.detail).toBe(
+      "Your role cannot record stock.",
+    );
+    expect(router.state.location.pathname).toBe("/inventory/receive");
   });
 
   it("keeps a line that was refused on the page, says why on the line, and does not record it twice later", async () => {
@@ -531,7 +747,7 @@ describe("receiving stock", () => {
     await fillLine("5", "Packet");
     await userEvent.selectOptions(screen.getByLabelText(/^Direction/), "Take out of stock");
     await userEvent.click(screen.getByRole("button", { name: "Record stock" }));
-    expect(await screen.findByText(/Not enough stock of Highland Black Tea 100g/)).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Not enough stock of Highland Black Tea 100g/);
     expect(router.state.location.pathname).toBe("/inventory/receive");
     expect(screen.getByLabelText(/^Quantity/)).toHaveValue("5");
 
@@ -571,7 +787,11 @@ describe("moving stock", () => {
   }
 
   it("starts with the van to load, shows what is on hand where the stock is leaving, and sends the move", async () => {
-    const api = mockApi({ ...lookups, "POST /api/v1/inventory/transfers": () => ({ id: "x", entries: [] }) });
+    const api = mockApi({
+      ...lookups,
+      "POST /api/v1/inventory/transfers": () => ({ id: "x", number: "TR-000034", entries: [] }),
+    });
+    const done = vi.spyOn(notify, "done");
     const { router } = open(`/inventory/transfer?to=${VAN}`, MANAGE);
     await screen.findByLabelText("From");
     expect(screen.getByLabelText("To")).toHaveValue(VAN);
@@ -594,9 +814,10 @@ describe("moving stock", () => {
       to_warehouse_id: VAN,
       lines: [{ product_id: TEA, product_unit_id: CARTON, quantity: "10" }],
     });
+    expect(done).toHaveBeenCalledWith("TR-000034 moved to Van 1");
   });
 
-  it("says in the API's words when the stock is not there, keeps what was typed, and asks again for what is on hand", async () => {
+  it("says in the API's words when the stock is not there, keeps what was typed, and reads the stock on hand again by itself", async () => {
     const api = mockApi({
       ...lookups,
       "POST /api/v1/inventory/transfers": () =>
@@ -615,6 +836,7 @@ describe("moving stock", () => {
     expect(await screen.findByText(/Not enough stock of Highland Black Tea 100g/)).toBeInTheDocument();
     expect(screen.getByLabelText(/^Quantity/)).toHaveValue("10");
     expect(router.state.location.pathname).toBe("/inventory/transfer");
+    // A refusal usually means the screen is behind: what is on hand is asked for again by itself.
     await waitFor(() => expect(api.to("GET /api/v1/inventory/balances").length).toBeGreaterThan(before));
   });
 

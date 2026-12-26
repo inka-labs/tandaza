@@ -4,14 +4,14 @@
 import { type ReactNode, useRef } from "react";
 import { listProducts } from "@/api/generated/endpoints/catalog/catalog";
 import type { ProductRead } from "@/api/generated/model";
-import { Button, DecimalInput, Field, Picker, type PickerOption, Select, useFieldProblem } from "@/ui";
-import { isBaseUnit, newId, packsOf } from "./words";
+import { Button, DecimalInput, Field, Picker, type PickerOption, Refusal, Select } from "@/ui";
+import { newId } from "./words";
 
 export interface Line {
   /** Keeps the row's own identity while the others come and go. */
   key: string;
   product: ProductRead | null;
-  /** The id of the pack chosen; the product's base unit until the person chooses another. */
+  /** The id of the pack chosen; the product's smallest pack until the person chooses another. */
   unitId: string;
   /** Text as typed. Never a number. */
   quantity: string;
@@ -52,21 +52,6 @@ interface Props {
   disabled?: boolean;
 }
 
-/** What the API said about a line as a whole (not one of its values), shown under the row. */
-function LineProblem({ index }: { index: number }) {
-  const name = `lines.${index}`;
-  const message = useFieldProblem(name);
-  return (
-    <div data-field={name} className="sm:col-span-full">
-      {message ? (
-        <p role="alert" className="text-sm font-medium text-ink-red">
-          {message}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
 export function ProductLines({
   lines,
   onChange,
@@ -87,7 +72,7 @@ export function ProductLines({
 
   function choose(index: number, option: PickerOption | null) {
     const product = option ? (found.current.get(option.id) ?? null) : null;
-    const base = product?.units.find(isBaseUnit) ?? product?.units[0];
+    const base = product?.units.find((unit) => unit.is_base);
     onChange(index, { product, unitId: base?.id ?? "" });
   }
 
@@ -118,7 +103,7 @@ export function ProductLines({
                 value={line.product ? { id: line.product.id, label: line.product.name } : null}
                 onChange={(option) => choose(index, option)}
                 search={search}
-                placeholder="Type a name or code"
+                placeholder="Choose a product"
                 searchPlaceholder="Type a name or code"
                 disabled={locked}
               />
@@ -131,7 +116,7 @@ export function ProductLines({
               >
                 {line.product ? null : <option value="" />}
                 {line.product
-                  ? packsOf(line.product).map((unit) => (
+                  ? line.product.units.map((unit) => (
                       <option key={unit.id} value={unit.id}>
                         {unit.name}
                       </option>
@@ -183,14 +168,14 @@ export function ProductLines({
                     variant="quiet"
                     disabled={disabled}
                     onClick={() => onRemove(index)}
-                    aria-label={`Remove ${line.product?.name ?? `product ${number}`}`}
+                    about={line.product?.name ?? `product ${number}`}
                   >
                     Remove
                   </Button>
                 ) : null}
               </div>
             ) : null}
-            <LineProblem index={index} />
+            <Refusal small field={`lines.${index}`} className="sm:col-span-full" />
           </fieldset>
         );
       })}

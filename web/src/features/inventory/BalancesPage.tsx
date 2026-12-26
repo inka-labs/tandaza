@@ -1,5 +1,5 @@
 // Stock on hand: what is in each store and on each van right now. A row running low is tinted in the
-// stores' yellow, and says so in words as well.
+// stores' yellow and stamped LOW.
 
 import { keepPreviousData } from "@tanstack/react-query";
 import { useListStockBalances, useListWarehouses } from "@/api/generated/endpoints/inventory/inventory";
@@ -21,6 +21,7 @@ import {
   Quantity,
   SearchBox,
   Select,
+  Stamp,
 } from "@/ui";
 
 const FILTERS = { q: "", warehouse: "", zero: "", low: "", product: "" };
@@ -58,7 +59,7 @@ export function BalancesPage() {
       id: "warehouse",
       header: "Warehouse",
       under: "product",
-      cell: (row) => <span title={row.warehouse_name}>{row.warehouse_name}</span>,
+      cell: (row) => row.warehouse_name,
     },
     {
       id: "product",
@@ -66,9 +67,9 @@ export function BalancesPage() {
       essential: true,
       fill: true,
       cell: (row) => (
-        <span className="flex flex-col leading-tight" title={row.product_name}>
-          <span className="truncate font-medium">{row.product_name}</span>
-          <span className="num truncate text-sm text-ink-2">{row.sku}</span>
+        <span className="flex flex-col leading-tight">
+          <span className="font-medium">{row.product_name}</span>
+          <span className="num text-sm text-ink-2">{row.sku}</span>
         </span>
       ),
     },
@@ -78,9 +79,9 @@ export function BalancesPage() {
       align: "end",
       essential: true,
       cell: (row) => (
-        <span className="flex flex-col items-end leading-tight">
+        <span className="flex flex-col items-end gap-1 leading-tight">
           <Quantity value={row.quantity} unit={row.base_unit} />
-          {row.low ? <span className="text-sm font-semibold">Running low</span> : null}
+          {row.low ? <Stamp tone="low">Low</Stamp> : null}
         </span>
       ),
     },
@@ -112,7 +113,7 @@ export function BalancesPage() {
   return (
     <Page
       title="Stock on hand"
-      meta="Counted in each product's base unit"
+      meta="Counted in each product's smallest pack"
       actions={
         manage ? (
           <>
@@ -163,11 +164,7 @@ export function BalancesPage() {
           className="h-10 items-center"
         />
         {chosenProduct ? (
-          <Button
-            size="sm"
-            onClick={() => setFilter("product", "")}
-            aria-label={`Remove the filter Product: ${chosenProduct}`}
-          >
+          <Button size="sm" onClick={() => setFilter("product", "")}>
             Product: {chosenProduct} (remove)
           </Button>
         ) : null}

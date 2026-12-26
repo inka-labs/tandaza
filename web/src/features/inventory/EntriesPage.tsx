@@ -2,11 +2,10 @@
 // quantity is what it is. Entries are never edited; a mistake is put right with a correction.
 
 import { keepPreviousData } from "@tanstack/react-query";
-import { Link } from "react-router";
 import { listProducts, useReadProduct } from "@/api/generated/endpoints/catalog/catalog";
 import { useListStockEntries, useListWarehouses } from "@/api/generated/endpoints/inventory/inventory";
 import { type StockEntryRead, StockEntryType, WarehouseKind } from "@/api/generated/model";
-import { isId, useCan, useListParams } from "@/lib";
+import { isDay, isId, useCan, useListParams } from "@/lib";
 import {
   Button,
   type Column,
@@ -24,6 +23,7 @@ import {
   Quantity,
   Select,
   Serial,
+  SerialLink,
   When,
 } from "@/ui";
 import { ENTRY_TYPES, entryTypeName } from "./words";
@@ -47,8 +47,8 @@ export function EntriesPage() {
         ? (filters.type as StockEntryType)
         : undefined,
       reference_id: isId(filters.document) ? filters.document : undefined,
-      date_from: filters.from || undefined,
-      date_to: filters.to || undefined,
+      date_from: isDay(filters.from) ? filters.from : undefined,
+      date_to: isDay(filters.to) ? filters.to : undefined,
       limit: paging.limit,
       offset: paging.offset,
     },
@@ -72,13 +72,34 @@ export function EntriesPage() {
   }
 
   const columns: Column<StockEntryRead>[] = [
+    {
+      id: "number",
+      header: "No.",
+      under: "product",
+      cell: (row) => {
+        // A sale's document is its order; every other entry belongs to a stock document of its own.
+        if (row.entry_type === StockEntryType.sale) {
+          if (!row.reference_number) return null;
+          return row.reference_type === "order" && seeOrders ? (
+            <SerialLink to={`/orders/${row.reference_id}`}>{row.reference_number}</SerialLink>
+          ) : (
+            <Serial>{row.reference_number}</Serial>
+          );
+        }
+        return row.document_number ? (
+          <SerialLink to={`/inventory/entries?document=${row.reference_id}`}>
+            {row.document_number}
+          </SerialLink>
+        ) : null;
+      },
+    },
     { id: "when", header: "When", under: "product", cell: (row) => <When value={row.occurred_at} /> },
     {
       id: "warehouse",
       header: "Warehouse",
       under: "product",
       cell: (row) => (
-        <span title={row.warehouse.name}>
+        <span>
           {row.warehouse.name}
           {row.warehouse.kind === WarehouseKind.van && !/van/i.test(row.warehouse.name) ? (
             <span className="text-ink-2"> Van</span>
@@ -92,9 +113,9 @@ export function EntriesPage() {
       essential: true,
       fill: true,
       cell: (row) => (
-        <span className="flex flex-col leading-tight" title={row.product.name}>
-          <span className="truncate font-medium">{row.product.name}</span>
-          <span className="num truncate text-sm text-ink-2">{row.product.sku}</span>
+        <span className="flex flex-col leading-tight">
+          <span className="font-medium">{row.product.name}</span>
+          <span className="num text-sm text-ink-2">{row.product.sku}</span>
         </span>
       ),
     },
@@ -105,48 +126,9 @@ export function EntriesPage() {
       essential: true,
       cell: (row) => <Quantity value={row.quantity} unit={row.base_unit} />,
     },
-    {
-      id: "type",
-      header: "Type",
-      cell: (row) => (
-        <span>
-          {entryTypeName(row.entry_type)}
-          {row.entry_type === StockEntryType.sale && row.reference_type === "order" && seeOrders ? (
-            <>
-              {" "}
-              <Link to={`/orders/${row.reference_id}`} className="no-underline hover:underline">
-                <Serial>{row.reference_number ?? "Order"}</Serial>
-              </Link>
-            </>
-          ) : null}
-          {row.entry_type === StockEntryType.sale && row.reference_number && !seeOrders ? (
-            <>
-              {" "}
-              <Serial>{row.reference_number}</Serial>
-            </>
-          ) : null}
-          {row.entry_type === StockEntryType.transfer_in || row.entry_type === StockEntryType.transfer_out ? (
-            <>
-              {" "}
-              <Link
-                to={`/inventory/entries?document=${row.reference_id}`}
-                aria-label={`See both sides of this move of ${row.product.name}`}
-                className="text-sm"
-              >
-                Both sides
-              </Link>
-            </>
-          ) : null}
-        </span>
-      ),
-    },
+    { id: "type", header: "Type", cell: (row) => entryTypeName(row.entry_type) },
     { id: "by", header: "By", cell: (row) => row.created_by.full_name },
-    {
-      id: "note",
-      header: "Note",
-      cell: (row) =>
-        row.note ? <span className="block max-w-80 break-words whitespace-normal">{row.note}</span> : null,
-    },
+    { id: "note", header: "Note", wrap: true, cell: (row) => row.note },
   ];
 
   const here = (path: string, name: string) => `${path}${warehouse ? `?${name}=${warehouse}` : ""}`;
@@ -154,7 +136,7 @@ export function EntriesPage() {
   return (
     <Page
       title="Stock statement"
-      meta="Quantities in each product's base unit. Minus means stock went out."
+      meta="Quantities in each product's smallest pack. Minus means stock went out."
       actions={
         manage ? (
           <>
@@ -183,7 +165,7 @@ export function EntriesPage() {
               value={product ? { id: product, label: chosen.data?.name ?? "Selected product" } : null}
               onChange={(option) => setFilter("product", option?.id ?? "")}
               search={findProducts}
-              placeholder="Type a name or code"
+              placeholder="Choose a product"
               searchPlaceholder="Type a name or code"
             />
           </Field>

@@ -1,11 +1,9 @@
 // Move stock between two warehouses: typically loading a van from the main store. The API takes the
 // stock out of one and puts it into the other in one step, or moves nothing at all.
 
-import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import {
-  getListStockBalancesQueryKey,
   useCreateTransfer,
   useListStockBalances,
   useListWarehouses,
@@ -66,7 +64,6 @@ export function TransferPage() {
 
   const warehouses = useListWarehouses({ is_active: true, limit: 200 }, { query: { enabled: allowed } });
   const transfer = useCreateTransfer();
-  const queryClient = useQueryClient();
 
   const [from, setFrom] = useState(() => (isId(params.get("from")) ? (params.get("from") ?? "") : ""));
   const [to, setTo] = useState(() => (isId(params.get("to")) ? (params.get("to") ?? "") : ""));
@@ -140,10 +137,10 @@ export function TransferPage() {
         },
       },
       {
-        // A refused move says what the stock was; look at what is there now.
-        onError: () => void queryClient.invalidateQueries({ queryKey: getListStockBalancesQueryKey() }),
-        onSuccess: () => {
-          notify.done(`Moved to ${choices.find((one) => one.id === to)?.name ?? "the other warehouse"}`);
+        onSuccess: (moved) => {
+          notify.done(
+            `${moved.number} moved to ${choices.find((one) => one.id === to)?.name ?? "the other warehouse"}`,
+          );
           void navigate(`/inventory/balances?warehouse=${to}`);
         },
       },

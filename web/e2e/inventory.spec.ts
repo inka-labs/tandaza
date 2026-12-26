@@ -7,6 +7,8 @@ interface Entries {
   items: {
     quantity: string;
     entry_type: string;
+    document_number: string | null;
+    reference_id: string;
     note: string | null;
     occurred_at: string;
     warehouse: { name: string };
@@ -44,18 +46,24 @@ test("a delivery is recorded as one document, and the statement and stock on han
   await page.getByRole("button", { name: "Record stock" }).click();
 
   await expect(page).toHaveURL(new RegExp(`/inventory/entries\\?warehouse=${trading.store.id}$`));
-  await expect(page.getByText("Delivery recorded")).toBeVisible();
 
   // The newest row is the delivery, with the quantity the API worked out from the carton.
   const stored = await api.get<Entries>("/api/v1/inventory/entries", {
     query: { warehouse_id: trading.store.id, entry_type: "receipt", limit: 1 },
   });
   const top = stored.items[0];
-  if (!top) throw new Error("the delivery was not stored");
+  if (!top?.document_number) throw new Error("the delivery was not stored with a number");
   expect(top.note).toBe("DN-4471");
+  // The message says the document's own number.
+  await expect(page.getByText(`${top.document_number} recorded`)).toBeVisible();
   const row = page.getByRole("table", { name: "Stock statement" }).getByRole("row").nth(1);
   await expect(row).toContainText(trading.product.name);
   await expect(row).toContainText("Delivery");
+  // The statement's No. column holds that number, linking to the document's own lines.
+  await expect(row.getByRole("link", { name: top.document_number }).first()).toHaveAttribute(
+    "href",
+    `/inventory/entries?document=${top.reference_id}`,
+  );
   await expect(row).toContainText(top.created_by.full_name);
   await expect(row).toContainText("DN-4471");
   await expect(row).toContainText(top.quantity.replace(/\.?0+$/, ""));
@@ -70,6 +78,72 @@ test("a delivery is recorded as one document, and the statement and stock on han
   );
 });
 
+test("a correction that takes stock out is recorded as out, and the stock on hand falls by what was typed", async ({
+  page,
+  api,
+  trading,
+  person,
+  signIn,
+}) => {
+  const held = async () =>
+    (
+      await api.get<Balances>("/api/v1/inventory/balances", {
+        query: { warehouse_id: trading.store.id, product_id: trading.product.id },
+      })
+    ).items[0]?.quantity ?? "0";
+  const before = await held();
+  await signIn(`/inventory/receive?warehouse=${trading.store.id}`, await person("Storekeeper"));
+  await page
+    .getByLabel("What are you recording?")
+    .selectOption({ label: "Correction after a count, damage or loss" });
+  await chooseProduct(page, trading.product.name);
+  await page.getByLabel(/^Pack/).selectOption({ label: "Packet" });
+  await page.getByLabel(/^Direction/).selectOption({ label: "Take out of stock" });
+  await page.getByLabel(/^Quantity/).fill("2");
+  await page.getByRole("button", { name: "Record stock" }).click();
+  await expect(page).toHaveURL(/\/inventory\/entries/);
+
+  const stored = await api.get<Entries>("/api/v1/inventory/entries", {
+    query: { warehouse_id: trading.store.id, entry_type: "adjustment", limit: 1 },
+  });
+  expect(stored.items[0]?.quantity).toBe("-2.000");
+  expect(Number(before) - Number(await held())).toBe(2);
+});
+
+test("a minus sign typed beside Take out is refused in the API's sentence, beside the quantity", async ({
+  page,
+  api,
+  trading,
+  person,
+  signIn,
+}) => {
+  const before = await api.get<Entries>("/api/v1/inventory/entries", { query: { limit: 1 } });
+  await signIn(`/inventory/receive?warehouse=${trading.store.id}`, await person("Storekeeper"));
+  await page
+    .getByLabel("What are you recording?")
+    .selectOption({ label: "Correction after a count, damage or loss" });
+  await chooseProduct(page, trading.product.name);
+  await page.getByLabel(/^Pack/).selectOption({ label: "Packet" });
+  await page.getByLabel(/^Direction/).selectOption({ label: "Take out of stock" });
+  await page.getByLabel(/^Quantity/).fill("-2");
+  await page.getByRole("button", { name: "Record stock" }).click();
+  await expect(page.getByLabel(/^Quantity/)).toHaveAccessibleDescription(
+    /Write the quantity without a minus sign\./,
+  );
+  await expect(page).toHaveURL(/\/inventory\/receive/);
+  const after = await api.get<Entries>("/api/v1/inventory/entries", { query: { limit: 1 } });
+  expect(after.total).toBe(before.total);
+});
+
+test("a warehouse address with a malformed id shows the not-found page, not an error panel", async ({
+  page,
+  signIn,
+}) => {
+  await signIn("/inventory/warehouses/abc/edit");
+  await expect(page.getByRole("heading", { name: "Warehouse not found" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
 test("a van is loaded from the main store, and each side of the move is in the statement", async ({
   page,
   api,
@@ -79,7 +153,7 @@ test("a van is loaded from the main store, and each side of the move is in the s
 }) => {
   const storekeeper = await person("Storekeeper");
   await signIn("/inventory/warehouses", storekeeper);
-  await page.getByRole("link", { name: "Load Van 1" }).click();
+  await page.getByRole("link", { name: "Load Van 1", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/inventory/transfer\\?to=${trading.van.id}$`));
 
   await page.getByLabel("From").selectOption({ label: "Main store" });
@@ -91,13 +165,14 @@ test("a van is loaded from the main store, and each side of the move is in the s
   await page.getByRole("button", { name: "Move stock" }).click();
 
   await expect(page).toHaveURL(new RegExp(`/inventory/balances\\?warehouse=${trading.van.id}$`));
-  await expect(page.getByText("Moved to Van 1")).toBeVisible();
+  await expect(page.getByText(/TR-\d+ moved to Van 1/)).toBeVisible();
 
   const moved = await api.get<Entries>("/api/v1/inventory/entries", {
     query: { entry_type: "transfer_out", limit: 5 },
   });
   const out = moved.items.find((one) => one.note === "Load sheet 12");
   expect(out?.quantity).toBe("-10.000");
+  expect(out?.document_number).toMatch(/^TR-\d+$/);
   const incoming = await api.get<Entries>("/api/v1/inventory/entries", {
     query: { entry_type: "transfer_in", limit: 5 },
   });
@@ -108,6 +183,16 @@ test("a van is loaded from the main store, and each side of the move is in the s
   await expect(outRow).toHaveCount(2);
   await expect(outRow.filter({ hasText: "Moved out" })).toContainText("−10");
   await expect(outRow.filter({ hasText: "Moved in" })).toContainText("10");
+
+  // The move's number is on both sides, and opens the two lines of that move alone.
+  await expect(outRow.filter({ hasText: out?.document_number ?? "TR-" })).toHaveCount(2);
+  await outRow
+    .first()
+    .getByRole("link", { name: out?.document_number ?? "TR-" })
+    .first()
+    .click();
+  await expect(page).toHaveURL(new RegExp(`document=${out?.reference_id}`));
+  await expect(page.getByRole("table", { name: "Stock statement" }).getByRole("row")).toHaveCount(3);
 });
 
 test("when the stock is not there nothing moves, and the message says which product", async ({
@@ -143,7 +228,7 @@ test("a code another warehouse has is refused beside the code, and a new one add
   person,
   signIn,
 }) => {
-  void trading;
+  void trading; // the shared van VAN1 must exist for its code to be taken
   await signIn("/inventory/warehouses/new", await person("Storekeeper"));
   await page.getByLabel("Name").fill("Van 9");
   await page.getByLabel("Code").fill("VAN1");
@@ -212,7 +297,7 @@ test("a role that may look but not act sees the stock and no way to change it", 
 
   await page.goto("/inventory/warehouses");
   await expect(page.getByRole("link", { name: "Main store" })).toHaveCount(0);
-  await expect(page.getByText("Main store")).toBeVisible();
+  await expect(page.getByText("Main store", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Add warehouse or van" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /^Load/ })).toHaveCount(0);
 
@@ -302,15 +387,16 @@ test("a delivery whose answer was lost is recorded once however often it is sent
   expect(after.total - before.total).toBe(1);
 });
 
-test("a van running low is tinted and says so, and can be found alone", async ({
+test("a van running low is tinted and stamped LOW, and can be found alone", async ({
   page,
   api,
   trading,
   signIn,
 }) => {
+  const code = `LOW${Date.now().toString(36)}`.toUpperCase();
   const van = await api.post<{ id: string }>("/api/v1/inventory/warehouses", {
-    code: "LOW1",
-    name: "Van Low",
+    code,
+    name: `Van ${code}`,
     kind: "van",
   });
   await api.post("/api/v1/inventory/transfers", {
@@ -320,17 +406,53 @@ test("a van running low is tinted and says so, and can be found alone", async ({
   });
   await signIn(`/inventory/balances?warehouse=${van.id}`);
   const row = page.getByRole("row").filter({ hasText: trading.product.name });
-  await expect(row).toContainText("Running low");
-  await expect(row).toHaveCSS("background-color", "rgb(251, 240, 184)");
+  await expect(row).toContainText("Low");
+  await expect(row).toHaveClass(/bg-copy-yellow/);
 
+  // Under "Running low only" every row is one of these, and this van is among them.
   await page.goto("/inventory/balances?low=1");
-  await expect(page.getByRole("row").filter({ hasText: "Van Low" })).toBeVisible();
-  await expect(page.getByRole("row").filter({ hasText: "Main store" })).toHaveCount(0);
+  await expect(page.getByRole("row").filter({ hasText: `Van ${code}` })).toBeVisible();
+  const table = page.getByRole("table", { name: "Stock on hand" });
+  expect(await table.getByRole("row").count()).toBe(
+    1 + (await table.getByText("Low", { exact: true }).count()),
+  );
+});
+
+test("a refused move of stock passes the accessibility checks", async ({
+  page,
+  trading,
+  person,
+  signIn,
+  expectAccessible,
+}) => {
+  await signIn(
+    `/inventory/transfer?from=${trading.store.id}&to=${trading.van.id}`,
+    await person("Storekeeper"),
+  );
+  await chooseProduct(page, trading.product.name);
+  await page.getByLabel(/^Pack/).selectOption({ label: "Carton" });
+  await page.getByLabel(/^Quantity/).fill("99999");
+  await page.getByRole("button", { name: "Move stock" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Not enough stock" })).toBeVisible();
+  await expectAccessible();
+});
+
+test("the Remove button of a line names its product, and a line can be taken out", async ({
+  page,
+  trading,
+  person,
+  signIn,
+}) => {
+  await signIn(`/inventory/receive?warehouse=${trading.store.id}`, await person("Storekeeper"));
+  await chooseProduct(page, trading.product.name);
+  await page.getByRole("button", { name: "Add a product" }).click();
+  await expect(page.getByRole("button", { name: `Remove ${trading.product.name}` })).toBeVisible();
+  await page.getByRole("button", { name: "Remove product 2" }).click();
+  await expect(page.getByRole("button", { name: /^Remove / })).toHaveCount(0);
 });
 
 test("the inventory pages pass the accessibility checks and fit a phone", async ({
   page,
-  api,
   trading,
   signIn,
   expectAccessible,
@@ -345,7 +467,6 @@ test("the inventory pages pass the accessibility checks and fit a phone", async 
     "/inventory/receive",
     "/inventory/transfer",
   ];
-  void api;
   await signIn("/inventory/balances");
   for (const path of paths) {
     await page.goto(path);

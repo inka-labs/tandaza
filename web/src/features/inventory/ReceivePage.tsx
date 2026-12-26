@@ -69,6 +69,8 @@ export function ReceivePage() {
   // The refusals of a one-by-one recording, as one error the form can place beside the fields.
   const [problem, setProblem] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
+  // The numbers of the lines already recorded, kept for the message said when the last one is.
+  const [recordedNumbers, setRecordedNumbers] = useState<string[]>([]);
 
   if (!allowed) return <NoAccessPage />;
 
@@ -97,8 +99,10 @@ export function ReceivePage() {
     setLines((now) => now.filter((_, at) => at !== index));
   }
 
-  function leave(done: string) {
-    notify.done(done);
+  /** Says the number of what was recorded ("GR-000012 recorded"), or the kind when the API sent none. */
+  function leave(numbers: (string | null | undefined)[]) {
+    const said = [...new Set(numbers.filter((one): one is string => !!one))];
+    notify.done(said.length > 0 ? `${said.join(", ")} recorded` : (recording?.done ?? "Recorded"));
     void navigate(`/inventory/entries?warehouse=${warehouse}`);
   }
 
@@ -122,7 +126,7 @@ export function ReceivePage() {
           }),
         },
       },
-      { onSuccess: () => leave(recording?.done ?? "Recorded") },
+      { onSuccess: (entries) => leave(entries.map((one) => one.document_number)) },
     );
   }
 
@@ -130,27 +134,29 @@ export function ReceivePage() {
     setBusy(true);
     setProblem(null);
     const found: FieldProblem[] = [];
+    // The numbers of the lines recorded so far, on this press and on earlier ones.
+    const numbers = [...recordedNumbers];
     let stopped = false;
     const next = [...lines];
     for (const [index, one] of lines.entries()) {
       if (one.recorded || stopped) continue;
       const pack = one.product ? packToSend(one.product, one.unitId) : undefined;
-      // The page writes the minus sign; it does no arithmetic.
-      const quantity = `${kind === "adjustment" && one.direction === "out" ? "-" : ""}${one.quantity.trim()}`;
       try {
-        await record.mutateAsync({
+        const recorded = await record.mutateAsync({
           data: {
             id: one.entryId,
             warehouse_id: warehouse,
             product_id: one.product?.id ?? "",
             ...(pack ? { product_unit_id: pack } : {}),
-            quantity,
+            quantity: one.quantity.trim(),
             entry_type: kind,
+            ...(kind === "adjustment" ? { direction: one.direction } : {}),
             ...(orNull(note) ? { note: orNull(note) } : {}),
             ...(occurredAt ? { occurred_at: occurredAt } : {}),
           },
         });
         next[index] = { ...one, recorded: true, note: null };
+        if (recorded.document_number) numbers.push(recorded.document_number);
       } catch (error) {
         if (error instanceof ApiError && error.status !== 0 && error.status < 500) {
           found.push(...lineProblems(error, index));
@@ -164,10 +170,11 @@ export function ReceivePage() {
       }
     }
     setLines(next);
+    setRecordedNumbers(numbers);
     setBusy(false);
     if (found.length > 0)
       setProblem(new ApiError(422, "invalid_request", "Some lines were not recorded.", found, null));
-    if (next.every((one) => one.recorded)) leave(recording?.done ?? "Recorded");
+    if (next.every((one) => one.recorded)) leave(numbers);
   }
 
   function submit() {

@@ -2,7 +2,6 @@
 // stock may see this list; changing it is for those who manage stock.
 
 import { keepPreviousData } from "@tanstack/react-query";
-import { Link } from "react-router";
 import { useListWarehouses } from "@/api/generated/endpoints/inventory/inventory";
 import { WarehouseKind, type WarehouseRead } from "@/api/generated/model";
 import { useCan, useListParams } from "@/lib";
@@ -21,6 +20,7 @@ import {
   Panel,
   SearchBox,
   Select,
+  TextLink,
 } from "@/ui";
 import { isKind, KINDS, kindName } from "./words";
 
@@ -60,17 +60,9 @@ export function WarehousesPage() {
       fill: true,
       cell: (row) =>
         manage ? (
-          <Link
-            to={`/inventory/warehouses/${row.id}/edit`}
-            title={row.name}
-            className="font-semibold text-carbon underline decoration-carbon-soft underline-offset-4 hover:decoration-carbon"
-          >
-            {row.name}
-          </Link>
+          <TextLink to={`/inventory/warehouses/${row.id}/edit`}>{row.name}</TextLink>
         ) : (
-          <span className="font-semibold" title={row.name}>
-            {row.name}
-          </span>
+          <span className="font-semibold">{row.name}</span>
         ),
     },
     { id: "code", header: "Code", cell: (row) => <span className="num">{row.code}</span> },
@@ -87,15 +79,20 @@ export function WarehousesPage() {
       align: "end",
       essential: true,
       cell: (row) => (
-        <span className="flex items-center justify-end gap-3">
+        <span className="flex items-center justify-end gap-1">
           {manage && row.is_active && row.kind === WarehouseKind.van ? (
-            <Link to={`/inventory/transfer?to=${row.id}`} aria-label={`Load ${row.name}`}>
+            <LinkButton to={`/inventory/transfer?to=${row.id}`} variant="quiet" size="sm" about={row.name}>
               Load
-            </Link>
+            </LinkButton>
           ) : null}
-          <Link to={`/inventory/balances?warehouse=${row.id}`} aria-label={`See stock of ${row.name}`}>
+          <LinkButton
+            to={`/inventory/balances?warehouse=${row.id}`}
+            variant="quiet"
+            size="sm"
+            about={row.name}
+          >
             See stock
-          </Link>
+          </LinkButton>
         </span>
       ),
     },
