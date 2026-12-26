@@ -4,7 +4,7 @@
 import { Command } from "cmdk";
 import { Check, ChevronDown, X } from "lucide-react";
 import { DropdownMenu, Popover, Dialog as RadixDialog } from "radix-ui";
-import { useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Toaster, toast } from "sonner";
 import { type Content, cn } from "@/ui/cn";
 import { problemText } from "@/ui/layout";
@@ -83,10 +83,11 @@ export function Menu({ trigger, heading, items, align = "end" }: MenuProps) {
         <DropdownMenu.Content
           align={align}
           sideOffset={6}
-          className="z-50 min-w-52 rounded-lg border border-rule bg-page p-1 text-ink shadow-float"
+          // Never wider than the screen: a long name in the heading wraps instead of running off a phone.
+          className="z-50 max-w-[min(26rem,calc(100vw-1rem))] min-w-52 rounded-lg border border-rule bg-page p-1 text-ink shadow-float"
         >
           {heading ? (
-            <DropdownMenu.Label className="mb-1 border-b border-rule px-3 pt-2 pb-3 text-sm text-ink-2">
+            <DropdownMenu.Label className="mb-1 border-b border-rule px-3 pt-2 pb-3 text-sm wrap-anywhere text-ink-2">
               {heading}
             </DropdownMenu.Label>
           ) : null}
@@ -95,7 +96,7 @@ export function Menu({ trigger, heading, items, align = "end" }: MenuProps) {
               key={item.label}
               onSelect={item.onSelect}
               className={cn(
-                "flex h-10 cursor-pointer items-center rounded-md px-3 font-medium outline-none select-none",
+                "flex min-h-10 cursor-pointer items-center rounded-md px-3 py-2 font-medium outline-none select-none",
                 "data-highlighted:bg-carbon-wash",
                 item.danger && "text-ink-red data-highlighted:bg-ink-red-wash",
               )}
@@ -153,6 +154,7 @@ export function Picker({
   const [query, setQuery] = useState("");
   const [options, setOptions] = useState<PickerOption[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
   // The newest search function, so a page can pass an inline one without restarting the search.
   const latest = useRef(search);
   useEffect(() => {
@@ -188,30 +190,53 @@ export function Picker({
     setQuery("");
   }
 
+  // Typing on the closed picker starts the search with what was typed, as typing on a select
+  // jumps to a match: nobody has to know to press Enter first. Keys typed before the search field
+  // has taken the focus are added to the same search, not lost.
+  function typeToSearch(event: KeyboardEvent<HTMLButtonElement>) {
+    const typed = event.key.length === 1 && event.key !== " ";
+    if (!typed || event.ctrlKey || event.metaKey || event.altKey) return;
+    event.preventDefault();
+    setQuery((now) => (open ? now : "") + event.key);
+    setOpen(true);
+  }
+
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         id={id}
         disabled={disabled}
+        onKeyDown={typeToSearch}
         {...aria}
         className={cn(
-          "flex h-10 w-full items-center justify-between gap-2 rounded-md border border-edge bg-page px-3 text-left text-base",
+          // As tall as a text field, and taller when a long name needs a second line: never cut short.
+          "flex min-h-10 w-full items-center justify-between gap-2 rounded-md border border-edge bg-page px-3 py-1.5 text-left text-base",
           "transition-colors duration-150 ease-out hover:border-ink-2",
           "disabled:cursor-not-allowed disabled:bg-hover disabled:text-ink-2",
           "aria-invalid:border-ink-red aria-invalid:bg-ink-red-wash",
         )}
       >
-        <span className={cn("truncate", !value && "text-ink-2")}>{value ? value.label : placeholder}</span>
+        <span className={cn("min-w-0 leading-snug wrap-anywhere", !value && "text-ink-2")}>
+          {value ? value.label : placeholder}
+        </span>
         <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-ink-2" />
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
           align="start"
           sideOffset={6}
+          // The keyboard goes to the search field, put there by hand: left to itself the popover
+          // would also select what is in the field, and the next key would replace the letter
+          // that opened the picker.
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            field.current?.focus();
+          }}
           className="z-50 w-(--radix-popover-trigger-width) min-w-64 rounded-lg border border-rule bg-page shadow-float"
         >
           <Command shouldFilter={false} label={placeholder}>
             <Command.Input
+              ref={field}
               value={query}
               onValueChange={setQuery}
               placeholder={searchPlaceholder}
@@ -236,11 +261,9 @@ export function Picker({
                       onSelect={() => choose(option)}
                       className="flex min-h-10 cursor-pointer items-center gap-2 rounded-md px-3 py-1.5 data-[selected=true]:bg-carbon-wash"
                     >
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-medium">{option.label}</span>
-                        {option.hint ? (
-                          <span className="block truncate text-sm text-ink-2">{option.hint}</span>
-                        ) : null}
+                      <span className="min-w-0 flex-1 wrap-anywhere">
+                        <span className="block font-medium">{option.label}</span>
+                        {option.hint ? <span className="block text-sm text-ink-2">{option.hint}</span> : null}
                       </span>
                       {value?.id === option.id ? (
                         <Check aria-hidden="true" className="size-4 shrink-0 text-carbon" />

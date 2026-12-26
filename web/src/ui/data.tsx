@@ -263,6 +263,9 @@ export function Pager({ page, pageSize, total, onPage, noun }: PagerProps) {
   );
 }
 
+/** The longest text the API takes in a search (`q`), on every list and on the search page. */
+export const SEARCH_LENGTH = 100;
+
 interface SearchBoxProps {
   /** The search text currently applied (usually from the URL). */
   value: string;
@@ -271,7 +274,10 @@ interface SearchBoxProps {
   /** Names the box for screen readers: "Search orders". */
   label: string;
   placeholder?: string;
-  /** The longest search the API takes, so the field stops there instead of the API refusing it. */
+  /**
+   * The longest search the API takes, so the field stops there instead of the API refusing it.
+   * 100 unless said, which is the limit on every list's `q`.
+   */
   maxLength?: number;
   /** Put the keyboard in the box when the page opens: for a page whose whole purpose is the search. */
   focusOnOpen?: boolean;
@@ -284,14 +290,15 @@ export function SearchBox({
   onChange,
   label,
   placeholder,
-  maxLength,
+  maxLength = SEARCH_LENGTH,
   focusOnOpen = false,
   className,
 }: SearchBoxProps) {
   const id = useId();
   const field = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(value);
-  // After the page's heading has taken the focus (it does so as the page opens), take it here.
+  // After the page's heading has taken the focus (it does so in a layout effect as the page opens,
+  // which is always before this), take it here.
   useEffect(() => {
     if (focusOnOpen) field.current?.focus();
   }, [focusOnOpen]);

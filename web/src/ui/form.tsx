@@ -151,6 +151,54 @@ export function useFieldProblem(name: string | readonly string[] | undefined): s
   return undefined;
 }
 
+interface RefusalProps {
+  /** What was refused: a mutation's `error`. The sentence shown is the API's. */
+  error?: unknown;
+  /**
+   * The API's name for what the message is about, when it is one of a <Form>'s but has no field to
+   * sit beside: all of a role's permissions ("permissions"), a whole line ("lines.2"). The form's
+   * message for that name is shown here, and the form knows it has been said.
+   */
+  field?: string;
+  /** In the size a field's own message has: for under a line of a table or a row of a form. */
+  small?: boolean;
+  className?: string;
+  /** The sentence itself, when the page already holds it. */
+  children?: Content;
+}
+
+/**
+ * The API's sentence for something it refused, where that is not beside a field: inside the dialog
+ * that asked, above a group of ticks, under a line. Red ink over one red rule, the same as the top
+ * of a form, so a refusal looks like one wherever it is said. Shows nothing when there is nothing
+ * to say, so it can be left in place.
+ */
+export function Refusal({ error, field, small = false, className, children }: RefusalProps) {
+  const fromForm = useFieldProblem(field);
+  const text = children ?? fromForm ?? (error ? problemText(error) : null);
+  const message = text ? (
+    <p
+      role="alert"
+      className={cn(
+        "text-ink-red",
+        small ? "text-sm font-medium" : "border-b border-ink-red pb-2 font-semibold",
+        field ? null : className,
+      )}
+    >
+      {text}
+    </p>
+  ) : null;
+  // The holder is there whether or not there is a message, so the form can see that a message
+  // about this name has somewhere to go before it decides to say it at the top instead.
+  return field ? (
+    <div data-field={field} className={className}>
+      {message}
+    </div>
+  ) : (
+    message
+  );
+}
+
 interface FieldProps {
   label: Content;
   /**

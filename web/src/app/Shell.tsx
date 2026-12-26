@@ -9,7 +9,7 @@ import { Link, Outlet, ScrollRestoration, useLocation, useNavigate, useSearchPar
 import type { NavSection } from "@/api/generated/model";
 import { locate, type Place } from "@/app/navigation";
 import { useCan, useSession, useSessionContext } from "@/lib";
-import { cn, LinkButton, Menu, notify, Skeleton } from "@/ui";
+import { cn, LinkButton, Menu, notify, SEARCH_LENGTH, Skeleton } from "@/ui";
 
 /** The same width and gutters as <Page>, so the bar lines up with what is under it. */
 const WIDTH = "mx-auto w-full max-w-[1440px] px-4 sm:px-6";
@@ -34,14 +34,16 @@ export function Shell() {
       </a>
 
       <header className="on-carbon sticky top-0 z-30 bg-carbon text-white">
-        <div className={cn(WIDTH, "flex h-14 items-center gap-2 sm:h-16 sm:gap-3")}>
+        {/* At least this tall: a company or a person with a very long name gets a taller bar, not a cut name. */}
+        <div className={cn(WIDTH, "flex min-h-14 items-center gap-2 sm:min-h-16 sm:gap-3")}>
           <Link
             to="/"
             className="rounded-sm text-xl font-extrabold tracking-[0.01em] text-white no-underline"
           >
             Tandaza
           </Link>
-          <span className="ml-1 hidden max-w-56 shrink-0 truncate border-l border-carbon-line pl-4 text-sm text-carbon-soft xl:block">
+          {/* Once the search field has given what it can, this gives way, onto more lines: it is never cut. */}
+          <span className="my-1 ml-1 hidden max-w-56 min-w-20 shrink border-l border-carbon-line pr-1 pl-4 text-sm leading-tight wrap-anywhere text-carbon-soft xl:block">
             {tenant.name}
           </span>
 
@@ -53,7 +55,10 @@ export function Shell() {
 
           <span className="flex-1" />
 
-          {searchable ? <SearchForm tone="carbon" className="hidden w-64 min-w-40 shrink md:block" /> : null}
+          {/* The first to give way when the bar is full, but never narrower than its own hint needs. */}
+          {searchable ? (
+            <SearchForm tone="carbon" className="hidden w-64 min-w-60 shrink-[100] md:block" />
+          ) : null}
           {can("orders.create") ? (
             <LinkButton to="/orders/new" variant="on-carbon">
               New sale
@@ -166,6 +171,8 @@ function SearchForm({ tone, className, onSent }: SearchFormProps) {
           onChange={(event) => setText(event.target.value)}
           placeholder="Order, customer or product"
           enterKeyHint="search"
+          // The longest search the API takes: the field stops there instead of the search being refused.
+          maxLength={SEARCH_LENGTH}
           className={cn(
             "h-10 w-full rounded-md border pr-3 pl-9 text-sm transition-colors duration-150 ease-out",
             tone === "carbon"
@@ -204,7 +211,7 @@ function PersonMenu() {
       trigger={
         <button
           type="button"
-          className="flex h-10 shrink-0 items-center gap-2 rounded-md px-1.5 text-left transition-colors duration-150 ease-out hover:bg-carbon-field wide:px-2.5"
+          className="my-1 flex min-h-10 shrink-0 items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors duration-150 ease-out hover:bg-carbon-field wide:px-2.5"
         >
           <span
             aria-hidden="true"
@@ -212,9 +219,10 @@ function PersonMenu() {
           >
             {initials(user.full_name)}
           </span>
-          <span className="sr-only wide:not-sr-only wide:block wide:max-w-40 wide:leading-tight">
-            <span className="block truncate text-sm font-bold">{user.full_name}</span>
-            <span className="block truncate text-xs text-carbon-soft">{role.name}</span>
+          {/* Both in full, on a second line if need be. The menu under this button says them again with the email. */}
+          <span className="sr-only wide:not-sr-only wide:block wide:max-w-40 wide:wrap-anywhere">
+            <span className="block text-sm leading-tight font-bold">{user.full_name}</span>
+            <span className="block text-xs leading-tight text-carbon-soft">{role.name}</span>
           </span>
           <ChevronDown aria-hidden="true" className="hidden size-4 text-carbon-soft wide:block" />
         </button>
@@ -229,7 +237,7 @@ function PersonMenu() {
         </>
       }
       items={[
-        { label: "Your account", onSelect: () => void navigate("/settings/account") },
+        { label: "Your account", onSelect: () => void navigate("/account") },
         { label: "Sign out", onSelect: () => void leave() },
       ]}
     />

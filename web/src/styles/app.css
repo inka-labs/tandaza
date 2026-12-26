@@ -74,10 +74,11 @@
   /* Only things that float above the page cast a shadow, and it falls downwards. */
   --shadow-float: 0 1px 2px rgb(27 29 42 / 0.08), 0 10px 28px rgb(27 29 42 / 0.16);
 
-  /* Where the bar gives way. The sections fit from 1120px; the signed-in person's name from 1360px.
-     The company's name joins at Tailwind's own xl, 1280px. */
+  /* Where the bar gives way. The sections fit from 1120px; the company's name joins at Tailwind's
+     own xl, 1280px; the signed-in person's name replaces their initials from 1440px, which is as
+     wide as the bar ever gets, so the name never squeezes the company's. */
   --breakpoint-bar: 70rem;
-  --breakpoint-wide: 85rem;
+  --breakpoint-wide: 90rem;
 
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 

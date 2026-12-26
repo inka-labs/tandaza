@@ -107,6 +107,16 @@ export function stampDetail(
   return [when, who].filter(Boolean).join(", ") || undefined;
 }
 
+const STANDINGS = { owes: "Owes", paid_ahead: "Paid ahead", nothing_owed: "Nothing owed" } as const;
+
+/**
+ * How a customer's balance stands, in words: "Owes", "Paid ahead" or "Nothing owed". The API says
+ * which (`standing`), so no page reads the sign of an amount to find out.
+ */
+export function standingName(standing: keyof typeof STANDINGS): string {
+  return STANDINGS[standing];
+}
+
 /** "Kamau Njoroge" becomes "K. Njoroge": how a name is written on a stamp. */
 export function shortName(fullName: string): string {
   const parts = fullName.trim().split(/\s+/);

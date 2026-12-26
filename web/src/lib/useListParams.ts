@@ -10,6 +10,17 @@ export const PAGE_SIZE = 25;
 /** The API refuses an offset beyond this, so a page number typed into the URL is held under it. */
 const MAX_OFFSET = 10_000_000;
 
+/**
+ * The page a `page=` in the address asks for, counting from 1: what was written when it is a whole
+ * number the API can serve, page 1 otherwise. `useListParams` reads the list's own `page` with this.
+ * Call it directly only for a second list on the same page, whose page number has its own name in
+ * the address (`region_page`).
+ */
+export function pageFromParam(text: string | null, pageSize: number = PAGE_SIZE): number {
+  const asked = Number.parseInt(text ?? "1", 10);
+  return Math.min(Math.max(1, Number.isFinite(asked) ? asked : 1), Math.floor(MAX_OFFSET / pageSize));
+}
+
 export interface Paging {
   /** The page in view, counting from 1. */
   page: number;
@@ -72,8 +83,7 @@ export function useListParams<Filters extends Record<string, string>>(
     [setSearchParams, fixed],
   ) as SetFilter<Filters>;
 
-  const asked = Number.parseInt(searchParams.get("page") ?? "1", 10);
-  const page = Math.min(Math.max(1, Number.isFinite(asked) ? asked : 1), Math.floor(MAX_OFFSET / pageSize));
+  const page = pageFromParam(searchParams.get("page"), pageSize);
 
   const setPage = useCallback(
     (next: number) => {

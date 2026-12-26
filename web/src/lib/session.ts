@@ -73,6 +73,15 @@ export interface Company {
 
 const CURRENCY_LABELS: Record<string, string> = { KES: "KSh", UGX: "USh", TZS: "TSh" };
 
+/**
+ * How a currency is written in a heading: "KSh" for KES, the code itself for one with no short form.
+ * For a currency that is not the company's own (a price list kept in another); the company's is
+ * `useCompany().currencyLabel`.
+ */
+export function currencyLabel(code: string): string {
+  return CURRENCY_LABELS[code] ?? code;
+}
+
 export function useCompany(): Company {
   const tenant = useContext(SessionContext)?.session?.tenant;
   const currency = tenant?.currency ?? "KES";
@@ -80,6 +89,6 @@ export function useCompany(): Company {
     name: tenant?.name ?? "",
     timezone: tenant?.timezone ?? "Africa/Nairobi",
     currency,
-    currencyLabel: CURRENCY_LABELS[currency] ?? currency,
+    currencyLabel: currencyLabel(currency),
   };
 }

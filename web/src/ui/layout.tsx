@@ -2,7 +2,7 @@
 // nothing to show or something has gone wrong.
 
 import { ArrowLeft, RotateCw, SlidersHorizontal } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { ApiError } from "@/api/http";
 import { Button, LinkButton } from "@/ui/Button";
@@ -37,7 +37,9 @@ export function Page({ title, heading: shown, meta, actions, back, width = "wide
   // Move focus to the heading when a page opens, so the keyboard and screen readers start at the
   // top of the new page and not wherever the last one left them. Once only: a title that arrives
   // later (a customer's name, once loaded) must not pull the focus back from where it has gone.
-  useEffect(() => {
+  // A layout effect, so it is done before any ordinary effect runs: something on the page that
+  // wants the keyboard as it opens (`<SearchBox focusOnOpen>`) takes it after this, and keeps it.
+  useLayoutEffect(() => {
     heading.current?.focus({ preventScroll: true });
   }, []);
 
@@ -192,6 +194,52 @@ export function Problem({ error, onRetry, className }: ProblemProps) {
         </Button>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * Something true about what is on the page that the person should know before they act, and that is
+ * not a failure: no price list is the default, this role cannot be changed and why. A ruled box in
+ * plain ink at the top of the page or of the panel it is about. A refusal is `<Refusal>`; something
+ * that could not be loaded is `<Problem>`.
+ */
+export function Notice({ children, className }: { children: Content; className?: string }) {
+  return (
+    <div role="note" className={cn("mb-5 rounded-lg border border-rule bg-page px-4 py-3", className)}>
+      {children}
+    </div>
+  );
+}
+
+export interface Sum {
+  /** What the figure is, with its currency: "Total (KSh)". */
+  label: string;
+  /** The figure as the API gave it, usually a <Money>. */
+  value: Content;
+  /** The figure the others lead to. Set heavier and ruled off, as a total is in a book. */
+  total?: boolean;
+}
+
+/**
+ * The figures that close a document, one to a line with the figure at the right: subtotal, tax,
+ * total. The page adds nothing up: every value is a field of the API's.
+ */
+export function Sums({ items, className }: { items: Sum[]; className?: string }) {
+  return (
+    <dl className={cn("flex max-w-sm flex-col gap-1", className)}>
+      {items.map((item) => (
+        <div key={item.label} className="flex items-baseline justify-between gap-6">
+          <dt className="text-ink-2">{item.label}</dt>
+          <dd
+            className={
+              item.total ? "border-b-[3px] border-double border-ink pb-0.5 text-lg font-bold" : "font-medium"
+            }
+          >
+            {item.value}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 

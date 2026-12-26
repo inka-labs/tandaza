@@ -53,14 +53,26 @@ export function Serial({ children, className }: { children: Content; className?:
   return <span className={cn("num font-semibold whitespace-nowrap text-serial", className)}>{children}</span>;
 }
 
+interface SerialLinkProps {
+  to: string;
+  /**
+   * Carried to the page the link opens, and not shown in the address: where the person came from,
+   * `state={{ from: "/payments?status=pending" }}`, so the document's "back" returns to the list as
+   * they left it.
+   */
+  state?: unknown;
+  children: Content;
+}
+
 /**
  * A document number that leads to the document: the number in a list of orders, an invoice on a
  * statement. One look everywhere, so it is never written by hand.
  */
-export function SerialLink({ to, children }: { to: string; children: Content }) {
+export function SerialLink({ to, state, children }: SerialLinkProps) {
   return (
     <Link
       to={to}
+      state={state}
       className="rounded-sm underline decoration-serial/35 underline-offset-4 hover:decoration-serial"
     >
       <Serial>{children}</Serial>

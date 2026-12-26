@@ -22,8 +22,9 @@ export function locate(sections: NavSection[], pathname: string): Place {
     }
   }
   if (found) return found;
-  // A page reached from a button and not from the menu (/inventory/receive, /settings/account)
-  // belongs to the section whose pages share the first part of its address.
+  // A page reached from a button and not from the menu (/inventory/receive) belongs to the section
+  // whose pages share the first part of its address. A page that is in no section's part of the
+  // address space (/account, /search) belongs to none: the bar marks nothing and no tabs show.
   const first = pathname.split("/")[1];
   const section = first
     ? sections.find((one) => one.items.some((item) => item.path.split("/")[1] === first))
