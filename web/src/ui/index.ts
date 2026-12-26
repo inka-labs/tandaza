@@ -13,8 +13,8 @@ export {
   Textarea,
   TextInput,
 } from "@/ui/controls";
-export { type Column, DataTable, Pager, SearchBox, type Tint } from "@/ui/data";
-export { Money, Quantity, Serial, When } from "@/ui/figures";
+export { type Column, DataTable, Pager, SearchBox, type Tint, type Total, Totals } from "@/ui/data";
+export { Money, Quantity, Serial, SerialLink, When } from "@/ui/figures";
 export { Field, Form, FormActions, FormSection, useFieldProblem } from "@/ui/form";
 export {
   Empty,

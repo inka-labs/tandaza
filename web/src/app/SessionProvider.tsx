@@ -9,8 +9,8 @@ import { type Session, SessionContext, type SessionContextValue } from "@/lib/se
 
 type State = Pick<SessionContextValue, "status" | "session" | "ended">;
 
-const OPENING: State = { status: "loading", session: null, ended: false };
-const SIGNED_OUT: State = { status: "signed-out", session: null, ended: false };
+const OPENING: State = { status: "loading", session: null, ended: null };
+const SIGNED_OUT: State = { status: "signed-out", session: null, ended: null };
 
 /** Renew this long before the access token runs out, so a request never meets an expired one. */
 const HEAD_START_SECONDS = 60;
@@ -65,7 +65,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const forget = useCallback(
-    (ended: boolean) => {
+    (ended: State["ended"]) => {
       window.clearTimeout(timer.current);
       setAccessToken(null);
       setNote(false);
@@ -84,13 +84,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setNote(false);
       return setState(SIGNED_OUT);
     }
-    if (renewal === "unreachable") return setState({ status: "unreachable", session: null, ended: false });
+    if (renewal === "unreachable") return setState({ status: "unreachable", session: null, ended: null });
     try {
-      setState({ status: "signed-in", session: await loadSession(), ended: false });
+      setState({ status: "signed-in", session: await loadSession(), ended: null });
       renewIn(renewal);
     } catch (error) {
       const unreachable = error instanceof ApiError && (error.status === 0 || error.status >= 500);
-      setState(unreachable ? { status: "unreachable", session: null, ended: false } : SIGNED_OUT);
+      setState(unreachable ? { status: "unreachable", session: null, ended: null } : SIGNED_OUT);
     }
   }, [renewIn]);
 
@@ -102,7 +102,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   // A request found the sign-in over (it ran out, or was ended from elsewhere).
   useEffect(() => {
-    onSessionLost(() => forget(true));
+    onSessionLost(() => forget("expired"));
     return () => onSessionLost(null);
   }, [forget]);
 
@@ -114,14 +114,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setAccessToken(token.access_token);
         setNote(true);
         queryClient.clear();
-        setState({ status: "signed-in", session: await loadSession(), ended: false });
+        setState({ status: "signed-in", session: await loadSession(), ended: null });
         renewIn(token.expires_in);
       },
-      async signOut() {
+      async signOut(because) {
         // The refresh cookie can only be cleared by the server, so if this fails the person is still
         // signed in on this browser, and must be told so instead of being shown the sign-in page.
         await logout();
-        forget(false);
+        forget(because ?? null);
       },
       async reload() {
         const session = await loadSession();

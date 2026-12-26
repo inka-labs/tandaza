@@ -1,6 +1,7 @@
 // How values that are data are written: money, quantities, moments, document numbers. All in the
 // mono face, so columns of them line up and a figure never changes width as it changes value.
 
+import { Link } from "react-router";
 import { formatMoney, formatQuantity, formatWhen, unitFor } from "@/lib/format";
 import { useCompany } from "@/lib/session";
 import { type Content, cn } from "@/ui/cn";
@@ -50,4 +51,19 @@ export function When({ value, show = "both", className }: WhenProps) {
  */
 export function Serial({ children, className }: { children: Content; className?: string }) {
   return <span className={cn("num font-semibold whitespace-nowrap text-serial", className)}>{children}</span>;
+}
+
+/**
+ * A document number that leads to the document: the number in a list of orders, an invoice on a
+ * statement. One look everywhere, so it is never written by hand.
+ */
+export function SerialLink({ to, children }: { to: string; children: Content }) {
+  return (
+    <Link
+      to={to}
+      className="rounded-sm underline decoration-serial/35 underline-offset-4 hover:decoration-serial"
+    >
+      <Serial>{children}</Serial>
+    </Link>
+  );
 }

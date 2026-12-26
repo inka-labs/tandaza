@@ -17,12 +17,15 @@ function StockLeft({ van }: { van: VanToday }) {
   if (van.stock_left_percent === null) return <span className="text-ink-2">Not loaded</span>;
   return (
     <>
-      <span className={van.low_products > 0 ? "num font-bold" : "num"}>{van.stock_left_percent}%</span>
+      {/* Running low is stamped in red, on a row already tinted the stores' yellow: the two together
+          are how the book says "the stores must act". The stamp sits beside the figure so the column
+          stays narrow and the rep's name beside it is written whole. */}
+      <span className="flex items-center justify-end gap-2">
+        {van.low_products > 0 ? <Stamp tone="low">Low</Stamp> : null}
+        <span className={van.low_products > 0 ? "num font-bold" : "num"}>{van.stock_left_percent}%</span>
+      </span>
       {van.low_products > 0 ? (
-        // Running low is stamped in red, on a row already tinted the stores' yellow: the two together
-        // are how the book says "the stores must act".
-        <span className="mt-0.5 flex items-center justify-end gap-2 text-sm">
-          <Stamp tone="low">Low</Stamp>
+        <span className="mt-0.5 block text-sm">
           on {van.low_products} {van.low_products === 1 ? "product" : "products"}
         </span>
       ) : null}
@@ -66,11 +69,9 @@ export function VansToday({ vans, loading, error, onRetry, isToday }: VansTodayP
       wide: true,
       cell: (van) => (
         <>
-          <span className="block truncate">{van.rep?.full_name ?? "No rep"}</span>
+          <span className="block">{van.rep?.full_name ?? "No rep"}</span>
           {van.routes.length > 0 ? (
-            <span className="block truncate text-sm text-ink-2" title={van.routes.join(", ")}>
-              {van.routes.join(", ")}
-            </span>
+            <span className="block text-sm text-ink-2">{van.routes.join(", ")}</span>
           ) : null}
         </>
       ),

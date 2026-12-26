@@ -18,11 +18,18 @@ export interface SessionContextValue {
    */
   status: "loading" | "unreachable" | "signed-out" | "signed-in";
   session: Session | null;
-  /** True when the person was signed in and the sign-in ended under them (it ran out, or was ended elsewhere). */
-  ended: boolean;
+  /**
+   * Why the sign-in page is showing, when there is something to say about it: "expired" when the
+   * sign-in ended under the person (it ran out, or was ended from elsewhere), "password-changed" when
+   * they have just changed their password, which ends every sign-in of theirs. Null otherwise.
+   */
+  ended: "expired" | "password-changed" | null;
   signIn: (credentials: { tenant: string; email: string; password: string }) => Promise<void>;
-  /** Ends the sign-in on the server. Rejects, and leaves the person signed in, if the server cannot be reached. */
-  signOut: () => Promise<void>;
+  /**
+   * Ends the sign-in on the server. Rejects, and leaves the person signed in, if the server cannot be
+   * reached. Pass "password-changed" after a change of password, so the sign-in page can say so.
+   */
+  signOut: (because?: "password-changed") => Promise<void>;
   /** Fetch the person, their role and the menu again: after they change their own details or role. */
   reload: () => Promise<void>;
   /** Check for a saved sign-in again, after the server could not be reached. */

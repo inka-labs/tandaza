@@ -50,6 +50,9 @@ src/
 e2e/          browser tests, one file per area, and their fixtures
 ```
 
+If a brand-new folder's pages come up unstyled in `npm run dev`, restart it: the stylesheet is built
+from the files that existed when the dev server started.
+
 An area is a folder in `src/features` with a `routes.tsx` whose default export holds its `<Routes>`.
 The app finds it by the folder's name: `features/orders` serves `/orders` and everything under it, and
 is downloaded the first time someone opens it. An area imports from `@/ui`, `@/lib` and `@/api`, never
@@ -70,11 +73,16 @@ in. It lends the screen four things and no more: its type, its palette, its dens
   eye (stock running low). A list of one kind of thing stays white.
 - **A document's state is a rubber stamp**: `<Stamp>`, with `orderStamp(status)` and
   `paymentStamp(status)` to choose it. Small and straight in a list. Large, turned, and saying who and
-  when, on the document's own page. Nothing else is ever a stamp, and nothing else is ever turned.
-  A record that is switched off is not a document: it says so in words, with `<InUse>`.
+  when, on the document's own page (`stampDetail` writes that line). Stock that is running low is
+  stamped too: a red LOW on its yellow row. Nothing else is ever a stamp, and nothing else is ever
+  turned. A record that is switched off is not a document: it says so in words, with `<InUse>`.
+- **The double rule** (`border-t-[3px] border-double border-ink`) means ruled off: the head of a page or
+  a total. It is not decoration and it is not for errors.
 - **Figures that are data** are in the mono face: `<Money>`, `<Quantity>`, `<When>`. The currency is named
   once, in the column heading or beside the title, never on each figure.
-- Rows are 48px, controls 40px, body text 15px. Nothing is smaller than 12px.
+- Rows are 48px at the least, controls 40px, body text 15px. Nothing is smaller than 12px.
+- **Nothing is cut short with an ellipsis.** A name that does not fit runs onto a second line. Outlet
+  names end in what tells them apart (Faraja Supermarket Umoja, Faraja Supermarket Kangemi).
 
 ## Rules for every screen
 
@@ -142,10 +150,25 @@ export function OrdersPage() {
 }
 ```
 
-What the columns say about a narrow screen: `essential` columns stay (give a table two, or three slim
-ones; the first takes the width left over); a column with `under: "<id>"` becomes a second line in that
-essential column; any other column is dropped. On a wide screen the column marked `fill` takes the space
-the rest leave and cuts a long name short, so a table is never wider than its panel.
+What the columns say about width:
+
+- `essential` columns stay on a narrow screen. Give a table two, or three slim ones. The first takes
+  the width the others leave.
+- `under: "<id>"` makes a column a second line inside that essential column on a narrow screen, instead
+  of dropping it. Any other column is dropped under 768px.
+- `fill` gives a column the space the others leave on a wide screen. Put it on the column that holds a
+  name. A name too long for one line wraps; it is never cut short, and the table is never wider than
+  its panel. `wrap` lets a second column of names wrap too. Every other cell stays on one line.
+- `wide` is for a column there is only room for from 1280px: who entered it, a second reference.
+
+A column with `under` is in the page twice, once as a column and once as the folded line, with only one
+showing at any width. A unit test (which has no stylesheet) therefore finds its text twice: use
+`getAllByText`.
+
+When the API returns `totals` for a list, show them with `<Totals>` as the first thing inside the panel.
+Write a document number that is a link with `<SerialLink to=...>`. On a document's own page put the
+number in the heading: `<Page title="Payment RC-000088" heading={<>Payment <Serial>RC-000088</Serial></>}>`.
+A button repeated on every row says what it is about with `about`: `<Button about={category.name}>Switch off</Button>`.
 
 Address names other pages already link with, and every list uses: `q` for the search, `page`,
 `from` and `to` for dates, `customer`, `warehouse`, `product`, `route`, `rep` for a record's id, `status`
@@ -183,7 +206,8 @@ marked "optional" for you.
 - Send text as typed. `orNull(text)` gives the trimmed text, or null for an optional field left empty.
 - On an edit, send only what changed: `only(toRequest(values), Object.keys(form.formState.dirtyFields))`.
 - A choice from a long list (a customer, a product) is a `<Picker>` inside a `<Field>`; a choice from a
-  short one is a `<Select>`.
+  short one is a `<Select>`. With react-hook-form, put the `<Field>` inside the `<Controller>`'s render,
+  not the other way round: a `<Field>` labels the control that is its direct child.
 - A control in a table cell, named by its column heading, is `<Field label="Quantity" labelHidden name=...>`.
 - A document made here that the phone app can also make (an order, a payment, a stock movement) takes a
   client-made `id`. Make one `crypto.randomUUID()` when the form opens and send it with every try, so a
@@ -195,12 +219,12 @@ marked "optional" for you.
 |---|---|
 | `Page` | Every screen: its title (also the browser tab's), `meta`, `actions`, `back`, and `width="form"` for a form. |
 | `Panel` | A white page on the paper ground. `flush` for a table. Never one inside another. |
-| `DataTable`, `Pager`, `SearchBox`, `FilterBar` | A list. |
+| `DataTable`, `Pager`, `SearchBox`, `FilterBar`, `Totals` | A list, and the API's totals over it. |
 | `Form`, `Field`, `FormSection`, `FormActions` | A form. |
 | `TextInput`, `DecimalInput`, `DateInput`, `DateTimeInput`, `PasswordInput`, `Textarea`, `Select`, `Checkbox`, `Picker` | Controls. Each goes in a `Field`, except `Checkbox`, which brings its own label. |
 | `Button`, `LinkButton` | `primary` (one a page), `secondary`, `quiet` (a way out), `danger` (undoes or refuses). |
-| `Money`, `Quantity`, `When`, `Serial` | Figures and document numbers. |
-| `Stamp`, `orderStamp`, `paymentStamp` | A document's state. `landing` plays the press-in once, when the person has just made the decision. |
+| `Money`, `Quantity`, `When`, `Serial`, `SerialLink` | Figures and document numbers. |
+| `Stamp`, `orderStamp`, `paymentStamp` | A document's state, and stock running low. `landing` plays the press-in once, when the person has just made the decision. |
 | `InUse` | Whether a record is active or switched off. |
 | `Facts`, `Fact` | A record's details as labels and values. An empty one says "Not set". |
 | `Empty`, `Problem`, `Skeleton` | Nothing here, something failed, something is coming. |
@@ -256,6 +280,8 @@ expect(api.to("GET /api/v1/customers")[0]?.url.searchParams.get("q")).toBe("shop
 
 `refusal(409, "already_exists", "Another customer already has this code.", [{ field: "code", message }])`
 is an API error for a handler to return. A request the test did not expect fails it by name.
+`renderPage` returns the router (to see where the page went) and the session (to see that the page
+signed out or reloaded it).
 
 **A browser test** (`e2e/<area>.spec.ts`) runs against a real API (port 8812, database `tandaza_e2e`) and
 its own dev server (8813), both started for you and left alone if already running. Import `test` and

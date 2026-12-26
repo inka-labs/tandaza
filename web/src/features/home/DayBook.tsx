@@ -73,7 +73,7 @@ function DocumentNumber({ entry, seesStock }: { entry: BookEntry; seesStock: boo
       {/* On a narrow screen the time and the kind have no column of their own, and the day is read in
           time order, so they are written here, under the number. */}
       <span className="block text-sm text-ink-2 md:hidden">
-        <When value={entry.occurred_at} show="time" />, {documentName(entry).toLowerCase()}
+        <When value={entry.occurred_at} show="time" />, {documentName(entry)}
       </span>
     </>
   );
@@ -124,7 +124,7 @@ export function DayBook({ book, loading, error, onRetry, paging, isToday, showsM
       header: showsMoney ? "Outlet or store" : "Store",
       fill: true,
       under: "number",
-      cell: (entry) => <span title={entry.title}>{entry.title}</span>,
+      cell: (entry) => entry.title,
     },
     {
       id: "by",

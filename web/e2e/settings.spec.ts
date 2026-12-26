@@ -270,6 +270,8 @@ test("change your own password: wrong current first, then the right one", async 
   await page.getByLabel("Current password").fill(mine.password);
   await page.getByRole("button", { name: "Change password" }).click();
   await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  // The sign-in page says why it is showing.
+  await expect(page.getByText("Your password has been changed. Sign in with the new one.")).toBeVisible();
 
   const old = await page.request.post("/api/v1/auth/login", {
     data: { tenant: company.slug, email: mine.email, password: mine.password },

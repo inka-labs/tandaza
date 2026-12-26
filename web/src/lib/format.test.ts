@@ -37,6 +37,9 @@ describe("money and quantities are written from their text, never through a numb
 
   it("names the unit in the singular for exactly one", () => {
     expect(unitFor("1.000", "Carton")).toBe("carton");
+    // One packet taken out is still one packet.
+    expect(unitFor("-1.000", "Packet")).toBe("packet");
+    expect(unitFor("-2.000", "Packet")).toBe("packets");
     expect(unitFor("24", "Carton")).toBe("cartons");
     expect(unitFor("0.500", "Box")).toBe("boxes");
     expect(unitFor("3", "Tray")).toBe("trays");

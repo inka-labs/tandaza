@@ -48,8 +48,8 @@ const tea: ProductRead = {
   category: null,
   category_id: null,
   units: [
-    { id: CARTON, name: "Carton", factor: "48.000" },
-    { id: PACKET, name: "Packet", factor: "1.000" },
+    { id: CARTON, name: "Carton", factor: "48.000", sold: false },
+    { id: PACKET, name: "Packet", factor: "1.000", sold: false },
   ],
 };
 

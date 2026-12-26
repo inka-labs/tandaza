@@ -15,7 +15,8 @@ export interface Column<Row> {
   align?: "end";
   /**
    * Kept as a column on a narrow screen (under 768px). Give a table two, or three if they are slim:
-   * what names the row first, then its figure. The first of them takes the width the others leave.
+   * what names the row first, then its figure. The first of them takes the width the others leave,
+   * and wraps within it.
    */
   essential?: boolean;
   /**
@@ -25,6 +26,11 @@ export interface Column<Row> {
    */
   under?: string;
   /**
+   * Let this column's text run onto a second line too, though it is not the filling column: for a
+   * second column of names. Every other cell stays on one line.
+   */
+  wrap?: boolean;
+  /**
    * A column there is only room for on a wide screen: not shown under 1280px. For what is good to
    * know but not needed to work the list (who entered it, a second reference).
    */
@@ -32,9 +38,9 @@ export interface Column<Row> {
   /** A fixed width, e.g. "8rem", for columns that should not flex. */
   width?: string;
   /**
-   * On a wide screen, give this column the space the others leave, and cut its text short with an
-   * ellipsis when there is not enough. Set it on the one column that holds a name, so a long name can
-   * never push the table wider than its panel. Put the full text in a `title` on what the cell returns.
+   * On a wide screen, give this column the space the others leave. Set it on the one column that
+   * holds a name: when there is not room for the name on one line it runs onto a second, so a long
+   * name can never push the table wider than its panel and is never cut short.
    */
   fill?: boolean;
 }
@@ -63,6 +69,8 @@ interface DataTableProps<Row> {
   empty: Content;
   /** Tints a row by whose desk it belongs to. Only for lists that mix kinds, or a row that needs eyes. */
   tint?: (row: Row) => Tint;
+  /** How many rows the loading shape has: about as many as the list will. Six unless said. */
+  loadingRows?: number;
 }
 
 export function DataTable<Row>({
@@ -75,6 +83,7 @@ export function DataTable<Row>({
   onRetry,
   empty,
   tint,
+  loadingRows = 6,
 }: DataTableProps<Row>) {
   const hidden = (column: Column<Row>) =>
     column.essential ? "" : column.wide ? "max-xl:hidden" : "max-md:hidden";
@@ -86,15 +95,22 @@ export function DataTable<Row>({
   const narrowFill = columns.find((column) => column.essential)?.id;
   const stretch = (column: Column<Row>) =>
     cn(column.id === narrowFill && "max-md:w-full max-md:max-w-0", column.fill && "md:w-full md:max-w-0");
-  const cut = (column: Column<Row>) =>
-    cn(column.id === narrowFill && "max-md:truncate", column.fill && "md:truncate");
+  // What is in the filling column runs onto a second line when there is not room for it on one. It
+  // is never cut short: names here end in what tells them apart (Faraja Supermarket Umoja and Faraja
+  // Supermarket Kangemi), and a tooltip is no use to someone reading down a list.
+  const flow = (column: Column<Row>) =>
+    cn(
+      column.id === narrowFill && "max-md:whitespace-normal max-md:wrap-anywhere",
+      (column.fill || column.wrap) && "md:whitespace-normal md:wrap-anywhere",
+      column.wrap && "whitespace-normal wrap-anywhere",
+    );
 
   let body: Content;
   if (error && rows === undefined) {
     body = <Message span={columns.length}>{<Problem error={error} onRetry={onRetry} />}</Message>;
   } else if (firstLoad) {
     // The shape of the table while it loads, so the page does not jump when the rows arrive.
-    body = ["a", "b", "c", "d", "e", "f"].map((key) => (
+    body = Array.from({ length: loadingRows }, (_, index) => `loading-${index}`).map((key) => (
       <tr key={key} className="border-t border-rule">
         {columns.map((column, index) => (
           <td key={column.id} className={cn("h-12 px-3", hidden(column))}>
@@ -128,12 +144,12 @@ export function DataTable<Row>({
                 stretch(column),
               )}
             >
-              <div className={cut(column)}>{column.cell(row)}</div>
+              <div className={flow(column)}>{column.cell(row)}</div>
               {column.essential
                 ? columns
                     .filter((other) => other.under === column.id)
                     .map((other) => (
-                      <div key={other.id} className={cn("mt-0.5 text-sm text-ink-2 md:hidden", cut(column))}>
+                      <div key={other.id} className={cn("mt-0.5 text-sm text-ink-2 md:hidden", flow(column))}>
                         {other.cell(row)}
                       </div>
                     ))
@@ -255,13 +271,30 @@ interface SearchBoxProps {
   /** Names the box for screen readers: "Search orders". */
   label: string;
   placeholder?: string;
+  /** The longest search the API takes, so the field stops there instead of the API refusing it. */
+  maxLength?: number;
+  /** Put the keyboard in the box when the page opens: for a page whose whole purpose is the search. */
+  focusOnOpen?: boolean;
   className?: string;
 }
 
 /** A search field that waits for a pause in typing before it asks the server. */
-export function SearchBox({ value, onChange, label, placeholder, className }: SearchBoxProps) {
+export function SearchBox({
+  value,
+  onChange,
+  label,
+  placeholder,
+  maxLength,
+  focusOnOpen = false,
+  className,
+}: SearchBoxProps) {
   const id = useId();
+  const field = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(value);
+  // After the page's heading has taken the focus (it does so as the page opens), take it here.
+  useEffect(() => {
+    if (focusOnOpen) field.current?.focus();
+  }, [focusOnOpen]);
   // The newest callback, so a page can pass an inline function without restarting the wait below.
   const latest = useRef(onChange);
   useEffect(() => {
@@ -291,15 +324,42 @@ export function SearchBox({ value, onChange, label, placeholder, className }: Se
       />
       <input
         id={id}
+        ref={field}
         type="search"
         value={text}
         onChange={(event) => setText(event.target.value)}
         placeholder={placeholder}
+        maxLength={maxLength}
         className={cn(
           "h-10 w-full rounded-md border border-edge bg-page pr-3 pl-9 text-base text-ink",
           "placeholder:text-ink-2 transition-colors duration-150 ease-out hover:border-ink-2",
         )}
       />
     </div>
+  );
+}
+
+export interface Total {
+  /** What the figure is: "Owed", "Overdue", "Orders". */
+  label: string;
+  /** The figure, as the API gave it: a <Money>, a count. */
+  value: Content;
+}
+
+/**
+ * The figures the API adds up over a whole filtered list, across every page, in a row along the top
+ * of the list's panel (put it first inside `<Panel flush>`, above the table). The page adds nothing
+ * up itself: every value here is a field of the API's `totals`.
+ */
+export function Totals({ items }: { items: Total[] }) {
+  return (
+    <dl className="flex flex-wrap gap-x-10 gap-y-2 border-b border-rule px-3 py-3">
+      {items.map((item) => (
+        <div key={item.label}>
+          <dt className="text-sm text-ink-2">{item.label}</dt>
+          <dd className="text-lg font-semibold">{item.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

@@ -488,14 +488,13 @@ describe("the account", () => {
     expect(router.state.location.pathname).toBe("/settings/account");
   });
 
-  it("sends both passwords as typed, and says the person must sign in again", async () => {
+  it("sends both passwords as typed, then signs out saying why, so the sign-in page can tell the person", async () => {
     const api = mockApi({ ...base, "POST /api/v1/auth/change-password": () => undefined });
-    const done = vi.spyOn(notify, "done");
-    open("/settings/account", []);
+    const { session } = open("/settings/account", []);
     await userEvent.type(await screen.findByLabelText("Current password"), "the-old-one");
     await userEvent.type(screen.getByLabelText("New password"), "a-new-long-one");
     await userEvent.click(screen.getByRole("button", { name: "Change password" }));
-    await waitFor(() => expect(done).toHaveBeenCalledWith("Password changed. Sign in with the new one."));
+    await waitFor(() => expect(session.signOut).toHaveBeenCalledWith("password-changed"));
     expect(api.to("POST /api/v1/auth/change-password")[0]?.body).toEqual({
       current_password: "the-old-one",
       new_password: "a-new-long-one",

@@ -62,9 +62,11 @@ export function SignIn() {
       <main className="mx-auto w-full max-w-sm px-4 pt-12 pb-16 sm:pt-20">
         <h1 className="text-2xl font-bold tracking-[-0.01em]">Sign in</h1>
         <p className="mt-1 mb-6 text-ink-2">
-          {ended
-            ? "Your sign-in ran out. Sign in again to carry on where you were."
-            : "The day's sales, collections and stock, in one book."}
+          {ended === "password-changed"
+            ? "Your password has been changed. Sign in with the new one."
+            : ended === "expired"
+              ? "Your sign-in ran out. Sign in again to carry on where you were."
+              : "The day's sales, collections and stock, in one book."}
         </p>
         {/* A white page with the ledger's double rule across its head: the one device of the book this
             page carries. */}

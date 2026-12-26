@@ -11,6 +11,11 @@ import { type Content, cn } from "@/ui/cn";
 interface PageProps {
   /** The page's name: its h1 and the browser tab's title. */
   title: string;
+  /**
+   * What the h1 shows when it is more than the plain title: a document's own page writes its number
+   * in serial red, `heading={<>Payment <Serial>RC-000088</Serial></>}`, and keeps `title` as the text.
+   */
+  heading?: Content;
   /** A quiet line beside the title: the date, "Amounts in KSh", a count. */
   meta?: Content;
   /** The page's own actions, on the right. The primary one, if any, first. */
@@ -22,7 +27,7 @@ interface PageProps {
   children: Content;
 }
 
-export function Page({ title, meta, actions, back, width = "wide", children }: PageProps) {
+export function Page({ title, heading: shown, meta, actions, back, width = "wide", children }: PageProps) {
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -54,8 +59,13 @@ export function Page({ title, meta, actions, back, width = "wide", children }: P
       ) : null}
       <header className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1">
-          <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold tracking-[-0.01em]">
-            {title}
+          {/* A title with no spaces in it (a long search, a pasted code) breaks instead of widening the page. */}
+          <h1
+            ref={heading}
+            tabIndex={-1}
+            className="min-w-0 text-2xl font-bold tracking-[-0.01em] wrap-anywhere"
+          >
+            {shown ?? title}
           </h1>
           {meta ? <p className="text-sm text-ink-2">{meta}</p> : null}
         </div>

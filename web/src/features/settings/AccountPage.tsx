@@ -68,10 +68,9 @@ export function AccountPage() {
       { data: values },
       {
         onSuccess: async () => {
-          // Every sign-in of theirs has ended, this one too: say so, then go to the sign-in page.
-          notify.done("Password changed. Sign in with the new one.");
+          // Every sign-in of theirs has ended, this one too. The sign-in page says why it is showing.
           try {
-            await signOut();
+            await signOut("password-changed");
           } catch (error) {
             notify.problem(error);
           }

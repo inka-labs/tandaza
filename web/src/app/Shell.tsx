@@ -41,7 +41,7 @@ export function Shell() {
           >
             Tandaza
           </Link>
-          <span className="ml-1 hidden max-w-48 truncate border-l border-carbon-line pl-4 text-sm text-carbon-soft xl:block">
+          <span className="ml-1 hidden max-w-56 shrink-0 truncate border-l border-carbon-line pl-4 text-sm text-carbon-soft xl:block">
             {tenant.name}
           </span>
 

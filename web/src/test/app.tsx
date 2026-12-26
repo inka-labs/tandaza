@@ -119,7 +119,7 @@ export function sessionValue(session: Session | null): SessionContextValue {
   return {
     status: session ? "signed-in" : "signed-out",
     session,
-    ended: false,
+    ended: null,
     signIn: vi.fn(async () => {}),
     signOut: vi.fn(async () => {}),
     reload: vi.fn(async () => {}),
@@ -138,7 +138,8 @@ interface RenderPageOptions {
 
 /**
  * Render a page as the app would: signed in, inside the router and the query client. Returns the
- * router, so a test can read where the page went (`router.state.location`).
+ * router, so a test can read where the page went (`router.state.location`), and the session, so it
+ * can see that a page signed out or reloaded it (`expect(session.signOut).toHaveBeenCalled()`).
  */
 export function renderPage(
   page: ReactElement,
@@ -157,12 +158,14 @@ export function renderPage(
     ],
     { initialEntries: [path] },
   );
+  const session = sessionValue(makeSession(permissions));
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <SessionContext value={sessionValue(makeSession(permissions))}>
+      <SessionContext value={session}>
         <RouterProvider router={router} />
       </SessionContext>
     </QueryClientProvider>,
   );
-  return { ...view, router, queryClient };
+  // `session` holds the stand-ins for signOut and reload, for a test to see that a page called them.
+  return { ...view, router, queryClient, session };
 }

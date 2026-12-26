@@ -30,10 +30,10 @@ export function formatQuantity(value: string): string {
   return `${negative && !isZero ? MINUS : ""}${group(whole)}${rest ? `.${rest}` : ""}`;
 }
 
-/** True when the decimal text is exactly one: "1", "1.0", "1.000". */
+/** True when the decimal text is exactly one, whatever its sign: "1", "1.000", "-1.0". */
 function isOne(value: string): boolean {
-  const { negative, whole, fraction } = split(value);
-  return !negative && /^0*1$/.test(whole) && /^0*$/.test(fraction);
+  const { whole, fraction } = split(value);
+  return /^0*1$/.test(whole) && /^0*$/.test(fraction);
 }
 
 /**
