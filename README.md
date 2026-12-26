@@ -83,8 +83,11 @@ changed field breaks the build of every app that uses it instead of breaking its
 
 **The API answers for every rule, and every figure.** A screen shows and asks. It never works out a
 price, a tax, a total or a balance, and never decides what is allowed: the API returns totals over the
-same rows a list shows, says which roles a person may give, and says in one sentence why it refused.
-Every error has one shape, `{code, detail, fields}`, so a form can put each message beside its field.
+same rows a list shows, says whether an order is paid in full and whether a balance is owed or paid
+ahead, says which roles a person may give and why one cannot be changed, and says in one sentence why
+it refused. Every error has one shape, `{code, detail, fields}`, so a form can put each message beside
+its field. An address that leads nowhere is "not found", whether the record is missing, belongs to
+another company, or the address was mistyped.
 
 **Multi-tenancy is enforced by the database.** Every tenant-owned table has a `tenant_id` and a forced
 Postgres row-level security policy. The API connects as a role that owns nothing, and sets the current

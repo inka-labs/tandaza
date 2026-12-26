@@ -58,6 +58,11 @@ The app finds it by the folder's name: `features/orders` serves `/orders` and ev
 is downloaded the first time someone opens it. An area imports from `@/ui`, `@/lib` and `@/api`, never
 from another area; it reaches other areas by linking to their addresses.
 
+The bar marks the section of the menu an address belongs to, and shows that section's pages as tabs. A
+page reached from a button (`/inventory/receive`) belongs to the section whose pages share the first
+part of its address. A page that is nobody's section, the person's own `/account` and `/search`, has an
+address of its own first part, so the bar marks nothing and shows no tabs.
+
 `features/customers` is the worked example of a list, a record's own page and a form. Copy its shape.
 
 ## The look
@@ -81,21 +86,36 @@ in. It lends the screen four things and no more: its type, its palette, its dens
 - **Figures that are data** are in the mono face: `<Money>`, `<Quantity>`, `<When>`. The currency is named
   once, in the column heading or beside the title, never on each figure.
 - Rows are 48px at the least, controls 40px, body text 15px. Nothing is smaller than 12px.
-- **Nothing is cut short with an ellipsis.** A name that does not fit runs onto a second line. Outlet
-  names end in what tells them apart (Faraja Supermarket Umoja, Faraja Supermarket Kangemi).
+- **Nothing is cut short with an ellipsis**, anywhere: not in a table, a picker, a menu or the bar. A name
+  that does not fit runs onto a second line, and what holds it grows. Outlet names end in what tells them
+  apart (Faraja Supermarket Umoja, Faraja Supermarket Kangemi). So no `truncate`, no `line-clamp`, no
+  `max-w-*` on a name, and no `title` repeating text that is all there to read.
+- **One look for a link**: `<TextLink>` for a name or a word that leads somewhere, `<SerialLink>` for a
+  document number, `<LinkButton>` for an action that changes the page. Never a `<Link>` with classes of
+  its own.
+- **A refusal is red ink over one red rule**: the top of a `<Form>`, and `<Refusal>` anywhere else.
+  Something true about the page that is not a failure is a `<Notice>`, in plain ink.
 
 ## Rules for every screen
 
 1. **The API decides.** A screen shows and asks. It never works out a price, a tax, a total, a balance,
-   a stock level, or whether something is allowed. If a screen needs a figure, the API gives it.
+   a stock level, or whether something is allowed. If a screen needs a figure, the API gives it. The same
+   goes for a rule: a page does not test a record's name, repeat a limit ("over 30 days") or restate why
+   something is refused. The API says it, in a field made for the purpose (`settled`, `sold`, `is_base`,
+   `standing`, `locked`, `overdue_after_days`) or in its refusal. If the field is missing, add it to the API.
 2. **Money and quantities are text from the API to the screen and back.** Never `Number()`, never
-   arithmetic, never a comparison. `<Money value="5568.00" />` writes `5,568.00` from the text.
+   arithmetic, never a comparison, never a look at the sign or a `"-" +` in front. `<Money value="5568.00" />`
+   writes `5,568.00` from the text. Whether a balance is owed or paid ahead is the API's `standing`
+   (`standingName(standing)` gives the words); which way a stock correction goes is its `direction`.
 3. **A list is a table in a white panel**, paged by the server, with its filters and page number in the
    address so it can be linked to and the back button works. No sorting the API does not offer.
 4. **A form is a page**, with its own address. A dialog is only for a decision that needs a reason or a
    second look (rejecting a payment).
 5. **The server validates.** A form uses the browser's own checks (`required`, input type) and nothing
    more. What the API says about a value is shown beside the field of that name, in the API's words.
+   What is read from the address is the one thing a page checks itself, and only for shape, so that a
+   mistyped or cut-off link shows the list unfiltered instead of an error about a value nobody typed:
+   `isId(text)` for a record's id, `isDay(text)` for a From or To.
 6. **Every state has something to say**: loading (the shape of what is coming, not a spinner), nothing
    yet (what belongs here and how the first one arrives), nothing that matches, failed (what the API
    said, and a way to try again), and not allowed.
@@ -127,8 +147,8 @@ export function OrdersPage() {
   if (!allowed) return <NoAccessPage />;
 
   const columns: Column<OrderSummary>[] = [
-    { id: "number", header: "No.", essential: true, cell: (order) => <Link to={`/orders/${order.id}`}><Serial>{order.number}</Serial></Link> },
-    { id: "customer", header: "Customer", fill: true, under: "number", cell: (order) => <span title={order.customer.name}>{order.customer.name}</span> },
+    { id: "number", header: "No.", essential: true, cell: (order) => <SerialLink to={`/orders/${order.id}`}>{order.number}</SerialLink> },
+    { id: "customer", header: "Customer", fill: true, under: "number", cell: (order) => <TextLink to={`/customers/${order.customer.id}`}>{order.customer.name}</TextLink> },
     { id: "total", header: "Total (KSh)", align: "end", essential: true, cell: (order) => <Money value={order.total} /> },
     { id: "status", header: "Status", under: "total", cell: (order) => { const stamp = orderStamp(order.status); return <Stamp tone={stamp.tone}>{stamp.label}</Stamp>; } },
   ];
@@ -166,9 +186,17 @@ showing at any width. A unit test (which has no stylesheet) therefore finds its 
 `getAllByText`.
 
 When the API returns `totals` for a list, show them with `<Totals>` as the first thing inside the panel.
-Write a document number that is a link with `<SerialLink to=...>`. On a document's own page put the
-number in the heading: `<Page title="Payment RC-000088" heading={<>Payment <Serial>RC-000088</Serial></>}>`.
-A button repeated on every row says what it is about with `about`: `<Button about={category.name}>Switch off</Button>`.
+Write a document number that is a link with `<SerialLink to=...>`, and give it `state={{ from }}` when
+the document's page should lead back to the list as it was left. On a document's own page put the
+number in the heading: `<Page title="Payment RC-000088" heading={<>Payment <Serial>RC-000088</Serial></>}>`,
+and close its lines with `<Sums>` (subtotal, tax, and the total ruled off).
+A button repeated on every row says what it is about with `about`: `<Button about={category.name}>Switch off</Button>`
+is read aloud, and found by a test, as "Switch off Kiosk".
+
+`<SearchBox>` stops at 100 characters, the longest search the API takes; say `maxLength` only for a
+shorter one. A page number past the end of the list is not an error and has no message: `<Pager>` moves
+to the last page there is. A second list on the same page keeps its page number under its own name in
+the address and reads it with `pageFromParam(params.get("region_page"))`.
 
 Address names other pages already link with, and every list uses: `q` for the search, `page`,
 `from` and `to` for dates, `customer`, `warehouse`, `product`, `route`, `rep` for a record's id, `status`
@@ -207,7 +235,13 @@ marked "optional" for you.
 - On an edit, send only what changed: `only(toRequest(values), Object.keys(form.formState.dirtyFields))`.
 - A choice from a long list (a customer, a product) is a `<Picker>` inside a `<Field>`; a choice from a
   short one is a `<Select>`. With react-hook-form, put the `<Field>` inside the `<Controller>`'s render,
-  not the other way round: a `<Field>` labels the control that is its direct child.
+  not the other way round: a `<Field>` labels the control that is its direct child. A picker's
+  `placeholder` says what to choose ("Choose a customer"); typing on it starts the search.
+- A message that is about more than one field, or about none (all of a role's permissions, a whole
+  line), is `<Refusal field="permissions" />` where it belongs on the page. A refusal inside a dialog is
+  `<Refusal error={mutation.error} />`.
+- An edit form takes its record with `values` and `resetOptions: { keepDirtyValues: true }`, so when the
+  record is read again the fields follow it except where the person has typed.
 - A control in a table cell, named by its column heading, is `<Field label="Quantity" labelHidden name=...>`.
 - A document made here that the phone app can also make (an order, a payment, a stock movement) takes a
   client-made `id`. Make one `crypto.randomUUID()` when the form opens and send it with every try, so a
@@ -217,23 +251,27 @@ marked "optional" for you.
 
 | Block | For |
 |---|---|
-| `Page` | Every screen: its title (also the browser tab's), `meta`, `actions`, `back`, and `width="form"` for a form. |
+| `Page` | Every screen: its title (also the browser tab's), `heading`, `meta`, `actions`, `back`, and `width="form"` for a form. |
 | `Panel` | A white page on the paper ground. `flush` for a table. Never one inside another. |
 | `DataTable`, `Pager`, `SearchBox`, `FilterBar`, `Totals` | A list, and the API's totals over it. |
-| `Form`, `Field`, `FormSection`, `FormActions` | A form. |
+| `Sums` | The figures that close a document: subtotal, tax, and the `total` ruled off. |
+| `Form`, `Field`, `FormSection`, `FormActions`, `Refusal` | A form, and the API's sentence for a refusal that has no field to sit beside. |
 | `TextInput`, `DecimalInput`, `DateInput`, `DateTimeInput`, `PasswordInput`, `Textarea`, `Select`, `Checkbox`, `Picker` | Controls. Each goes in a `Field`, except `Checkbox`, which brings its own label. |
-| `Button`, `LinkButton` | `primary` (one a page), `secondary`, `quiet` (a way out), `danger` (undoes or refuses). |
+| `Button`, `LinkButton` | `primary` (one a page), `secondary`, `quiet` (a way out), `danger` (undoes or refuses). `about` names the row a repeated button is on. |
+| `TextLink` | A name or a word that leads somewhere. `aria-current` marks the one in view. |
 | `Money`, `Quantity`, `When`, `Serial`, `SerialLink` | Figures and document numbers. |
 | `Stamp`, `orderStamp`, `paymentStamp` | A document's state, and stock running low. `landing` plays the press-in once, when the person has just made the decision. |
 | `InUse` | Whether a record is active or switched off. |
 | `Facts`, `Fact` | A record's details as labels and values. An empty one says "Not set". |
 | `Empty`, `Problem`, `Skeleton` | Nothing here, something failed, something is coming. |
+| `Notice` | Something true about the page to know before acting, which is not a failure: no price list is the default. |
 | `NoAccessPage`, `NotFoundPage` | A page the role may not open; an address with nothing behind it (also for a 404 from the API). |
 | `Dialog`, `Menu`, `notify.done`, `notify.problem` | A decision that needs a reason, a few actions behind a button, a short message after an action. |
 
-From `@/lib`: `useCan`, `useSession`, `useCompany` (name, time zone, currency), `useListParams`, `isId`,
-`orNull`, `only`, and the formatting behind the figures (`formatMoney`, `formatDay`, `todayIn`,
-`shiftDay`, `shortName`, `stampDetail`, `momentFromInput`, `inputFromMoment`).
+From `@/lib`: `useCan`, `useSession`, `useCompany` (name, time zone, currency), `currencyLabel(code)` for
+a currency that is not the company's own, `useListParams`, `pageFromParam`, `isId`, `isDay`, `orNull`,
+`only`, `groupPermissions`, `standingName`, and the formatting behind the figures (`formatMoney`,
+`formatDay`, `todayIn`, `shiftDay`, `shortName`, `stampDetail`, `momentFromInput`, `inputFromMoment`).
 
 Compose screens from these. Do not restyle them, and do not build a second version of one. If something
 is missing, add it to `src/ui` for every area to use.
@@ -251,9 +289,14 @@ A hook is named after the API's operation: `list_orders` is `useListOrders`, `cr
   it; a page rarely needs to look inside.
 - **Nothing is refreshed by hand.** After any save, everything that was fetched is marked out of date
   and what is on screen is asked for again (`src/app/queryClient.ts`). The records lean on each other
-  too much for a page to know what its change touched.
-- The API answers 404 for a record of another company exactly as for one that does not exist. Show
-  `<NotFoundPage>`; never "not allowed".
+  too much for a page to know what its change touched. The same happens after a change the API
+  refuses, because a refusal usually means the screen is behind what is true (someone else confirmed
+  the order first, the region chosen has been switched off): the refusal is read beside what is true
+  now, with no "show it as it is now" button and no `refetch()` in an error handler. The only `refetch`
+  a page calls is the one behind "Try again" on something that failed to load.
+- The API answers 404 for a record of another company exactly as for one that does not exist, and for
+  an address whose id could not be an id (`/orders/abc`). Show `<NotFoundPage>`; never "not allowed",
+  and never an error panel for a link that leads nowhere.
 
 ## Signing in
 
@@ -269,7 +312,9 @@ role's permissions. Both are a courtesy to the person: the API checks every requ
 ## Tests
 
 **A page's unit test** (`src/features/<area>/*.test.tsx`) renders it signed in, with the permissions the
-test chooses and an API that answers what the test says:
+test chooses and an API that answers what the test says. Ask for a button by the exact name a person
+hears, `{ name: "Switch off Kiosk" }`: the test setup knows that hidden text stands apart from the word
+before it, as it does in a browser.
 
 ```tsx
 const api = mockApi({ "GET /api/v1/customers": () => ({ items: [], total: 0, limit: 25, offset: 0 }) });
