@@ -173,7 +173,15 @@
             "type": "integer"
           },
           "totals": {
-            "$ref": "#/components/schemas/BalanceTotals"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BalanceTotals"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Over every customer matching the filters, across every page. Null when none does."
           }
         },
         "required": [
@@ -1200,7 +1208,15 @@
             "type": "integer"
           },
           "totals": {
-            "$ref": "#/components/schemas/InvoiceTotals"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InvoiceTotals"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Over every unpaid invoice matching the filters, across every page. Null when none does."
           }
         },
         "required": [
@@ -1732,8 +1748,15 @@
             "type": "integer"
           },
           "totals": {
-            "$ref": "#/components/schemas/OrderTotals",
-            "description": "Over the confirmed orders matching the filters, across every page, not only this one. Drafts and cancelled orders are not in them. Without the view-all permission, over the user's own orders only."
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrderTotals"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Over the confirmed orders matching the filters, across every page, not only this one. Drafts and cancelled orders are not in them. Without the view-all permission, over the user's own orders only. Null when no confirmed order matches, so there is nothing to add up: a screen shows the sums whenever they are given and never has to look at the count."
           }
         },
         "required": [
@@ -2912,7 +2935,15 @@
             "type": "integer"
           },
           "totals": {
-            "$ref": "#/components/schemas/PaymentTotals"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentTotals"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Over the payments matching the filters that are not rejected, across every page. Null when none is, so there is nothing to add up: a list of rejected payments has no sums."
           }
         },
         "required": [
@@ -3201,6 +3232,18 @@
             "title": "Label",
             "type": "string"
           },
+          "locked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the signed-in person cannot put this permission in a role, as a sentence to show them; null when they can",
+            "title": "Locked"
+          },
           "requires": {
             "description": "Other permissions this one is useless without",
             "items": {
@@ -3215,7 +3258,8 @@
           "group",
           "label",
           "description",
-          "requires"
+          "requires",
+          "locked"
         ],
         "title": "PermissionInfo",
         "type": "object"
@@ -4275,6 +4319,18 @@
             "title": "Assignable",
             "type": "boolean"
           },
+          "cannot_remove": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the signed-in person cannot remove this role, as a sentence to show them; null when nothing about the role itself stops them",
+            "title": "Cannot Remove"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -4315,6 +4371,7 @@
           "permissions",
           "assignable",
           "locked",
+          "cannot_remove",
           "users"
         ],
         "title": "RoleRead",
@@ -5579,6 +5636,18 @@
             "title": "Is Active",
             "type": "boolean"
           },
+          "locked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the signed-in person cannot change this user, as a sentence to show them; null when nothing about the user stops them",
+            "title": "Locked"
+          },
           "phone": {
             "anyOf": [
               {
@@ -5607,7 +5676,8 @@
           "role_id",
           "role",
           "is_active",
-          "editable"
+          "editable",
+          "locked"
         ],
         "title": "UserRead",
         "type": "object"
@@ -12540,7 +12610,7 @@
     },
     "/api/v1/orders": {
       "get": {
-        "description": "Orders, newest first. Without the view-all permission a user sees only their own.\n\n`totals` add up the confirmed orders that match the filters, over every page.",
+        "description": "Orders, newest first. Without the view-all permission a user sees only their own.\n\n`totals` add up the confirmed orders that match the filters, over every page, and are null when\nnone does.",
         "operationId": "list_orders",
         "parameters": [
           {
@@ -13608,7 +13678,7 @@
     },
     "/api/v1/payments": {
       "get": {
-        "description": "Payments, newest first, with sums over every page of the filtered list.\n\nWithout the view-all permission a user sees, and is summed over, only what they collected.",
+        "description": "Payments, newest first, with sums over every page of the filtered list (null when no payment\nin it counts).\n\nWithout the view-all permission a user sees, and is summed over, only what they collected.",
         "operationId": "list_payments",
         "parameters": [
           {
@@ -14531,7 +14601,7 @@
     },
     "/api/v1/roles/permissions": {
       "get": {
-        "description": "Every permission a role can be given, grouped and described. Any signed-in user may read it:\nit is fixed text, and the account page uses it to say what the person's own role allows.",
+        "description": "Every permission a role can be given, grouped and described, and whether the signed-in person\nmay give it. Any signed-in user may read it: the account page uses it to say what the person's own\nrole allows.",
         "operationId": "list_permissions",
         "responses": {
           "200": {

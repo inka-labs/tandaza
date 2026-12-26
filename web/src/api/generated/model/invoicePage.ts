@@ -15,5 +15,6 @@ export interface InvoicePage {
   /** An unpaid order counts as overdue once it is older than this */
   overdue_after_days: number;
   total: number;
-  totals: InvoiceTotals;
+  /** Over every unpaid invoice matching the filters, across every page. Null when none does. */
+  totals: InvoiceTotals | null;
 }

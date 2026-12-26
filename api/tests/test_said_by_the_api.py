@@ -4,7 +4,9 @@ them, so that no page compares money, reads a sign, tests a name or repeats a ru
 - how a balance stands (owes, paid ahead, nothing owed);
 - after how many days an unpaid order is overdue;
 - which of a product's packs is the one stock is counted in;
-- why a role cannot be changed by the person looking at it;
+- why a role cannot be changed, or removed, by the person looking at it;
+- why a user cannot be changed, and which permissions the person may not give;
+- that a list with nothing to add up has no sums;
 - which way a stock correction goes, apart from how much;
 - that an address with a malformed id in it leads nowhere, like any other unknown address.
 """
@@ -118,6 +120,151 @@ def test_the_reason_a_role_gives_is_the_refusal_a_change_gets(company: Company, 
     else:
         assert response.status_code in (403, 422), response.text
         assert response.json()["detail"] == role["locked"]
+
+
+def _clerks(company: Company) -> tuple[Session_, Session_]:
+    """An administrator, and a clerk who manages users and roles but holds less than most roles."""
+    admin = company.sign_in()
+    company.add_role("Clerk", ["users.view", "users.manage", "roles.manage", "customers.view"])
+    return admin, company.add_user("Clerk", "clerk@acme.example.com")
+
+
+def test_a_role_says_why_it_cannot_be_removed(company: Company) -> None:
+    admin, clerk = _clerks(company)
+    company.add_role("Viewer", ["customers.view"])
+    company.add_role("Shared", ["customers.view"])
+    company.add_user("Shared", "one@acme.example.com")
+
+    def kept(session: Session_, name: str) -> str | None:
+        role = next(r for r in session.get("/roles") if r["name"] == name)
+        alone = session.get(f"/roles/{role['id']}")
+        assert alone["cannot_remove"] == role["cannot_remove"], "the list and the role's page must agree"
+        reason: str | None = role["cannot_remove"]
+        return reason
+
+    assert kept(admin, "Administrator") == "The Administrator role cannot be removed."
+    assert kept(admin, "Shared") == "1 person holds this role. Give them another role first."
+    company.add_user("Shared", "two@acme.example.com")
+    assert kept(admin, "Shared") == "2 people hold this role. Give them another role first."
+    # The clerk's own role is held by the clerk, and that is what it says.
+    assert kept(clerk, "Clerk") == "1 person holds this role. Give them another role first."
+    # Nobody holds Storekeeper, but it allows more than the clerk's role does.
+    assert kept(clerk, "Storekeeper") == "You cannot remove a role that allows more than your own."
+    assert kept(admin, "Storekeeper") is None
+    assert kept(clerk, "Viewer") is None
+
+
+@pytest.mark.parametrize("name", ["Administrator", "Clerk", "Shared", "Storekeeper", "Viewer"])
+def test_the_reason_a_role_gives_is_the_refusal_a_removal_gets(company: Company, name: str) -> None:
+    """`cannot_remove` and `delete_role` must be one rule, as `locked` and `update_role` are."""
+    _, clerk = _clerks(company)
+    company.add_role("Viewer", ["customers.view"])
+    company.add_role("Shared", ["customers.view"])
+    company.add_user("Shared", "one@acme.example.com")
+
+    role = next(r for r in clerk.get("/roles") if r["name"] == name)
+    response = clerk.send("DELETE", f"/roles/{role['id']}")
+    if role["cannot_remove"] is None:
+        assert response.status_code == 204, response.text
+        assert name not in [r["name"] for r in clerk.get("/roles")]
+    else:
+        assert response.status_code in (403, 409), response.text
+        assert response.json()["detail"] == role["cannot_remove"]
+        assert name in [r["name"] for r in clerk.get("/roles")]
+
+
+def test_a_user_says_why_they_cannot_be_changed(company: Company) -> None:
+    admin, clerk = _clerks(company)
+    company.add_role("Viewer", ["users.view"])
+    viewer = company.add_user("Viewer", "viewer@acme.example.com")
+    above = "You cannot change a user whose role allows more than your own."
+
+    def seen(session: Session_) -> dict[str, tuple[bool, str | None]]:
+        rows = session.get("/users")["items"]
+        for row in rows:
+            alone = session.get(f"/users/{row['id']}")
+            assert (alone["editable"], alone["locked"]) == (row["editable"], row["locked"])
+        return {row["email"]: (row["editable"], row["locked"]) for row in rows}
+
+    # The administrator may change everyone. The clerk may change everyone but the administrator.
+    assert set(seen(admin).values()) == {(True, None)}
+    assert seen(clerk) == {
+        "admin@acme.example.com": (False, above),
+        "clerk@acme.example.com": (True, None),
+        "viewer@acme.example.com": (True, None),
+    }
+    # `locked` is about the person looked at, whoever is looking. Whether the one looking may change
+    # users at all is their permission, which `editable` takes in and a screen checks for itself.
+    assert seen(viewer) == {
+        "admin@acme.example.com": (False, above),
+        "clerk@acme.example.com": (False, above),
+        "viewer@acme.example.com": (False, None),
+    }
+    assert clerk.get("/auth/me")["user"]["locked"] is None
+
+    # The sentence is the refusal a change gets, and none is shown for a change that goes through.
+    for row in clerk.get("/users")["items"]:
+        response = clerk.send("PATCH", f"/users/{row['id']}", {"phone": "+254 700 000001"})
+        if row["locked"] is None:
+            assert response.status_code == 200, response.text
+        else:
+            assert response.status_code == 403, response.text
+            assert response.json()["detail"] == row["locked"]
+
+
+def test_a_permission_says_whether_the_person_may_give_it(company: Company) -> None:
+    admin, clerk = _clerks(company)
+    not_held = "You cannot give a permission you do not hold yourself."
+
+    assert {p["locked"] for p in admin.get("/roles/permissions")} == {None}
+
+    listed = {p["code"]: p for p in clerk.get("/roles/permissions")}
+    own = set(clerk.get("/auth/me")["role"]["permissions"])
+    assert own == {"users.view", "users.manage", "roles.manage", "customers.view"}
+    assert {code for code, p in listed.items() if p["locked"] is None} == own
+    assert {p["locked"] for code, p in listed.items() if code not in own} == {not_held}
+
+    # What the list says is what saving a role does: one of the clerk's own goes through...
+    made = clerk.send("POST", "/roles", {"name": "Lookers", "permissions": ["customers.view"]})
+    assert made.status_code == 201, made.text
+    # ...and one marked is refused in the same words, naming it as the screen does, not by its code.
+    refused = clerk.refused(
+        "POST", "/roles", {"name": "Sellers", "permissions": ["orders.create"]}, status=403
+    )
+    assert refused["code"] == "permission_above_own"
+    label = listed["orders.create"]["label"]
+    assert refused["detail"] == f"{not_held.removesuffix('.')} ({label})."
+    assert refused["fields"][0]["field"] == "permissions"
+    assert "orders.create" not in refused["detail"]
+
+
+def test_a_list_with_nothing_to_add_up_has_no_sums(world: World) -> None:
+    """A screen shows the sums whenever they are given. It never looks at a count, or at which
+    filter is on, to decide whether they mean anything."""
+    get = world.accountant.get
+    assert world.rep.get("/orders")["totals"] is None
+    assert get("/payments")["totals"] is None
+    assert get("/balances")["totals"] is None
+    assert get("/balances/invoices")["totals"] is None
+
+    # A draft is listed, and is not one of the orders the sums are over.
+    draft = world.rep.post("/orders", world.van_sale(world.packets("1"), confirm=False))
+    listed = world.rep.get("/orders")
+    assert [o["id"] for o in listed["items"]] == [draft["id"]] and listed["totals"] is None
+
+    world.rep.post(f"/orders/{draft['id']}/confirm", expect=200)
+    assert world.rep.get("/orders")["totals"]["orders"] == 1
+    assert world.rep.get("/orders", status="draft")["totals"] is None
+    assert get("/balances")["totals"]["customers"] == 1
+    assert get("/balances/invoices")["totals"]["invoices"] == 1
+
+    # A rejected payment is listed, and is not one of the payments the sums are over.
+    payment = _pay(world, "50.00")
+    assert get("/payments")["totals"]["payments"] == 1
+    world.accountant.post(f"/payments/{payment['id']}/reject", {"note": "Bounced"}, expect=200)
+    rejected = get("/payments", status="rejected")
+    assert rejected["total"] == 1 and rejected["totals"] is None
+    assert get("/payments")["totals"] is None
 
 
 def _correct(world: World, **values: Any) -> dict[str, Any]:

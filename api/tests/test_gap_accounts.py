@@ -96,7 +96,7 @@ def test_payment_totals_cover_every_page_and_skip_rejected(world: World) -> None
     }
     rejected = world.accountant.get("/payments", status="rejected")
     assert rejected["total"] == 1
-    assert rejected["totals"] == {"payments": 0, "amount": "0.00", "waiting": 0, "waiting_amount": "0.00"}
+    assert rejected["totals"] is None, "a list of rejected payments has nothing its sums count"
     rows = everything(world.accountant, "/payments")["items"]
     live = [r for r in rows if r["status"] != "rejected"]
     assert add(live, "amount") == Decimal(page["totals"]["amount"])
@@ -199,8 +199,8 @@ def test_other_companys_ids_find_nothing(
     foreign_customer = admin.post("/customers", {"code": "X1", "name": "Foreign", "credit_limit": "10"})
     foreign_route = make_route(admin, "Elsewhere")
 
-    nothing = {"customers": 0, "balance": "0.00", "overdue": "0.00"}
-    # Each company asking with the other's ids gets an empty list, the same as for an id that is nobody's.
+    # Each company asking with the other's ids gets an empty list, the same as for an id that is
+    # nobody's, and with it no sums at all: there is nothing to add up.
     for asker, params in (
         (world.accountant, {"customer_id": foreign_customer["id"]}),
         (world.accountant, {"route_id": foreign_route["id"]}),
@@ -210,7 +210,7 @@ def test_other_companys_ids_find_nothing(
         (admin, {"customer_id": uuid4()}),
     ):
         result = asker.get("/balances", owing_only=False, **params)
-        assert result["items"] == [] and result["totals"] == nothing
+        assert result["items"] == [] and result["totals"] is None
 
     # Someone else's customer, order or route in the unpaid-invoice list: empty, not an error.
     for params in (
@@ -219,14 +219,14 @@ def test_other_companys_ids_find_nothing(
         {"route_id": d["north"]["id"]},
     ):
         result = admin.get("/balances/invoices", **params)
-        assert result["items"] == [] and result["totals"] == {"invoices": 0, "outstanding": "0.00"}
+        assert result["items"] == [] and result["totals"] is None
     for params in (
         {"customer_id": foreign_customer["id"]},
         {"order_id": foreign_customer["id"]},
         {"route_id": foreign_route["id"]},
     ):
         result = world.accountant.get("/balances/invoices", **params)
-        assert result["items"] == [] and result["totals"] == {"invoices": 0, "outstanding": "0.00"}
+        assert result["items"] == [] and result["totals"] is None
     world.accountant.get(f"/balances/customers/{foreign_customer['id']}/statement", expect=404)
 
 

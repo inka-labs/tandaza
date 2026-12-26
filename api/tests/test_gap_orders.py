@@ -309,14 +309,14 @@ def test_totals_add_up_the_confirmed_orders_across_every_page(world: World) -> N
     assert by_customer["totals"]["total"] == c["total"]
     by_search = world.rep.get("/orders", q="Zuri")
     assert by_search["totals"]["total"] == c["total"]
+    # A list with no confirmed order in it has nothing to add up, and says so with no sums at all.
     by_status = world.rep.get("/orders", status="draft")
-    assert by_status["total"] == 1 and by_status["totals"]["orders"] == 0
-    assert by_status["totals"]["total"] == "0.00" and by_status["totals"]["outstanding"] == "0.00"
+    assert by_status["total"] == 1 and by_status["totals"] is None
     assert world.rep.get("/orders", status="confirmed")["totals"] == everything["totals"]
     by_warehouse = world.rep.get("/orders", warehouse_id=world.store["id"])
-    assert by_warehouse["total"] == 0 and by_warehouse["totals"]["orders"] == 0
+    assert by_warehouse["total"] == 0 and by_warehouse["totals"] is None
     by_day = world.rep.get("/orders", date_from="2000-01-01", date_to="2000-01-02")
-    assert by_day["totals"]["orders"] == 0 and by_day["totals"]["paid"] == "0.00"
+    assert by_day["totals"] is None
 
 
 def test_totals_only_cover_the_orders_a_person_may_see(world: World) -> None:

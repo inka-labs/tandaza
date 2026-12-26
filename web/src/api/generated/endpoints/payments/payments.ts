@@ -85,7 +85,8 @@ export const getListPaymentsUrl = (params?: ListPaymentsParams,) => {
 }
 
 /**
- * Payments, newest first, with sums over every page of the filtered list.
+ * Payments, newest first, with sums over every page of the filtered list (null when no payment
+ * in it counts).
  *
  * Without the view-all permission a user sees, and is summed over, only what they collected.
  * @summary List Payments
@@ -136,7 +137,8 @@ export type ListPaymentsQueryError = ErrorType<ErrorResponse>
 
 
 /**
- * Payments, newest first, with sums over every page of the filtered list.
+ * Payments, newest first, with sums over every page of the filtered list (null when no payment
+ * in it counts).
  *
  * Without the view-all permission a user sees, and is summed over, only what they collected.
  * @summary List Payments
@@ -152,7 +154,8 @@ export function useListPayments<TData = Awaited<ReturnType<typeof listPayments>>
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPayments>>, TError> }
 /**
- * Payments, newest first, with sums over every page of the filtered list.
+ * Payments, newest first, with sums over every page of the filtered list (null when no payment
+ * in it counts).
  *
  * Without the view-all permission a user sees, and is summed over, only what they collected.
  * @summary List Payments
@@ -168,7 +171,8 @@ export function useListPayments<TData = Awaited<ReturnType<typeof listPayments>>
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPayments>>, TError> }
 /**
- * Payments, newest first, with sums over every page of the filtered list.
+ * Payments, newest first, with sums over every page of the filtered list (null when no payment
+ * in it counts).
  *
  * Without the view-all permission a user sees, and is summed over, only what they collected.
  * @summary List Payments
@@ -178,7 +182,8 @@ export function useListPayments<TData = Awaited<ReturnType<typeof listPayments>>
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPayments>>, TError> }
 /**
- * Payments, newest first, with sums over every page of the filtered list.
+ * Payments, newest first, with sums over every page of the filtered list (null when no payment
+ * in it counts).
  *
  * Without the view-all permission a user sees, and is summed over, only what they collected.
  * @summary List Payments

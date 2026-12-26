@@ -13,5 +13,6 @@ export interface PaymentPage {
   limit: number;
   offset: number;
   total: number;
-  totals: PaymentTotals;
+  /** Over the payments matching the filters that are not rejected, across every page. Null when none is, so there is nothing to add up: a list of rejected payments has no sums. */
+  totals: PaymentTotals | null;
 }

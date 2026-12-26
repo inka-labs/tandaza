@@ -15,5 +15,6 @@ export interface BalancePage {
   /** An unpaid order counts as overdue once it is older than this */
   overdue_after_days: number;
   total: number;
-  totals: BalanceTotals;
+  /** Over every customer matching the filters, across every page. Null when none does. */
+  totals: BalanceTotals | null;
 }

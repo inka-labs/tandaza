@@ -13,6 +13,6 @@ export interface OrderPage {
   limit: number;
   offset: number;
   total: number;
-  /** Over the confirmed orders matching the filters, across every page, not only this one. Drafts and cancelled orders are not in them. Without the view-all permission, over the user's own orders only. */
-  totals: OrderTotals;
+  /** Over the confirmed orders matching the filters, across every page, not only this one. Drafts and cancelled orders are not in them. Without the view-all permission, over the user's own orders only. Null when no confirmed order matches, so there is nothing to add up: a screen shows the sums whenever they are given and never has to look at the count. */
+  totals: OrderTotals | null;
 }

@@ -89,14 +89,12 @@ def test_cancelled_and_draft_orders_are_never_overdue(world: World, owner_engine
 def test_empty_and_single_row_totals(world: World) -> None:
     assert world.accountant.get("/payments")["total"] == 0
     assert world.accountant.get("/balances/invoices")["total"] == 0
+    # The customer exists and owes nothing: one row, so there are sums, and they are zero.
     assert world.accountant.get("/balances", owing_only=False)["totals"]["balance"] == "0.00"
-    assert world.accountant.get("/payments")["totals"] == {
-        "payments": 0,
-        "amount": "0.00",
-        "waiting": 0,
-        "waiting_amount": "0.00",
-    }
-    assert world.accountant.get("/balances/invoices")["totals"] == {"invoices": 0, "outstanding": "0.00"}
+    # With nothing listed there is nothing to add up, and the API says so with no sums at all.
+    assert world.accountant.get("/balances")["totals"] is None
+    assert world.accountant.get("/payments")["totals"] is None
+    assert world.accountant.get("/balances/invoices")["totals"] is None
     path = f"/balances/customers/{world.customer['id']}/statement"
     empty = world.accountant.get(path, newest_first=True)
     assert empty["items"] == [] and empty["balance"] == "0.00" and empty["total"] == 0
@@ -137,10 +135,10 @@ def test_other_companys_order_and_customer_in_statement_and_payments(
     b = world.accountant.refused("GET", f"/balances/customers/{ghost}/statement", status=404)
     assert a == b
     page = world.accountant.get("/payments", customer_id=foreign["id"])
-    assert page["items"] == [] and page["totals"]["amount"] == "0.00"
+    assert page["items"] == [] and page["totals"] is None
     # The other company's money never leaks into this company's sums.
     pay(admin, foreign, "5000.00")
-    assert world.accountant.get("/payments")["totals"]["amount"] == "0.00"
+    assert world.accountant.get("/payments")["totals"] is None
     assert world.accountant.get("/balances", owing_only=False)["totals"]["customers"] == 1
 
 
@@ -150,7 +148,7 @@ def test_payment_totals_for_a_person_without_view_all_with_filters(world: World)
     theirs = pay(other, world.customer, "7.00")
     world.accountant.post(f"/payments/{theirs['id']}/confirm", expect=200)
     page = world.rep.get("/payments", status="confirmed")
-    assert page["total"] == 0 and page["totals"]["amount"] == "0.00" and page["totals"]["payments"] == 0
+    assert page["total"] == 0 and page["totals"] is None
     assert world.rep.get("/payments", q=mine["number"])["totals"]["waiting_amount"] == "10.00"
     full = everything(world.rep, "/payments")
     assert add(full["items"], "amount") == Decimal(full["totals"]["amount"]) == Decimal("10.00")

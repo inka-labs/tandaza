@@ -100,7 +100,10 @@ class PaymentTotals(ReadSchema):
 
 
 class PaymentPage(Page[PaymentRead]):
-    totals: PaymentTotals
+    totals: PaymentTotals | None = Field(
+        description="Over the payments matching the filters that are not rejected, across every page. "
+        "Null when none is, so there is nothing to add up: a list of rejected payments has no sums."
+    )
 
 
 # How a balance stands, in a word. It is said here so that no screen has to compare money with zero.
@@ -133,7 +136,9 @@ class BalanceTotals(ReadSchema):
 
 
 class BalancePage(Page[CustomerBalanceRead]):
-    totals: BalanceTotals
+    totals: BalanceTotals | None = Field(
+        description="Over every customer matching the filters, across every page. Null when none does."
+    )
     overdue_after_days: int = Field(
         description="An unpaid order counts as overdue once it is older than this"
     )
@@ -158,7 +163,9 @@ class InvoiceTotals(ReadSchema):
 
 
 class InvoicePage(Page[OpenInvoiceRead]):
-    totals: InvoiceTotals
+    totals: InvoiceTotals | None = Field(
+        description="Over every unpaid invoice matching the filters, across every page. Null when none does."
+    )
     overdue_after_days: int = Field(
         description="An unpaid order counts as overdue once it is older than this"
     )

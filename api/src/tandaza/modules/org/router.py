@@ -195,13 +195,33 @@ def _role_lock(actor: User, role: Role) -> DomainError | None:
     return None
 
 
+def _role_keep(actor: User, role: Role, holders: int) -> DomainError | None:
+    """Why `actor` may not remove `role`, which `holders` people hold, or None when nothing about the
+    role stops them.
+
+    Written once, as `_role_lock` is: `delete_role` raises what this returns, and every role that is
+    read carries the same sentence in `cannot_remove`."""
+    if role.name == ADMIN_ROLE:
+        return ConflictError(f"The {ADMIN_ROLE} role cannot be removed.", code="fixed_role")
+    if holders:
+        who = "1 person holds" if holders == 1 else f"{holders} people hold"
+        return ConflictError(f"{who} this role. Give them another role first.", code="role_in_use")
+    if not actor.holds_everything_in(role):
+        return ForbiddenError(
+            "You cannot remove a role that allows more than your own.", code="role_above_own"
+        )
+    return None
+
+
 def _roles_out(session: TenantSession, actor: User, roles: list[Role]) -> list[RoleRead]:
-    """Roles as the signed-in person sees them: whether they may give or change each, and how many
-    hold it."""
+    """Roles as the signed-in person sees them: whether they may give, change or remove each, and how
+    many hold it."""
     counts = _role_counts(session, [r.id for r in roles])
     out = []
     for r in roles:
+        holders = counts.get(r.id, 0)
         lock = _role_lock(actor, r)
+        keep = _role_keep(actor, r, holders)
         out.append(
             RoleRead(
                 id=r.id,
@@ -209,14 +229,30 @@ def _roles_out(session: TenantSession, actor: User, roles: list[Role]) -> list[R
                 permissions=[Permission(p) for p in r.permissions],
                 assignable=actor.holds_everything_in(r),
                 locked=lock.detail if lock else None,
-                users=counts.get(r.id, 0),
+                cannot_remove=keep.detail if keep else None,
+                users=holders,
             )
         )
     return out
 
 
+def _user_lock(actor: User, user: User) -> DomainError | None:
+    """Why `actor` may not change `user`, or None when nothing about the user stops them.
+
+    `update_user` raises what this returns, and every user that is read carries the same sentence in
+    `locked`. (What someone may not do to their own account is a rule about the change, not the
+    person, and stays in `update_user`.)"""
+    if user.id != actor.id and not actor.holds_everything_in(user.role):
+        return ForbiddenError(
+            "You cannot change a user whose role allows more than your own.", code="user_above_own"
+        )
+    return None
+
+
 def _user_out(actor: User, user: User) -> UserRead:
-    """A user as the signed-in person sees them. `editable` is the same test `update_user` applies."""
+    """A user as the signed-in person sees them. `editable` and `locked` are the tests `update_user`
+    applies."""
+    lock = _user_lock(actor, user)
     return UserRead(
         id=user.id,
         email=user.email,
@@ -225,7 +261,8 @@ def _user_out(actor: User, user: User) -> UserRead:
         role_id=user.role_id,
         role=RoleRef.model_validate(user.role),
         is_active=user.is_active,
-        editable=actor.can(Permission.USERS_MANAGE) and actor.holds_everything_in(user.role),
+        editable=actor.can(Permission.USERS_MANAGE) and lock is None,
+        locked=lock.detail if lock else None,
     )
 
 
@@ -369,16 +406,11 @@ def update_user(user_id: UUID, payload: UserUpdate, session: TenantSession, acto
     user = get_or_404(session, User, user_id)
     changes = payload.model_dump(exclude_unset=True)
     reject_nulls(User, changes)
-    if user.id == actor.id:
-        if changes.get("is_active") is False or "role_id" in changes:
-            # Stops an administrator locking the company out by demoting or switching off their own account.
-            raise ForbiddenError(
-                "You cannot change your own role or switch yourself off.", code="own_account"
-            )
-    elif not actor.holds_everything_in(user.role):
-        raise ForbiddenError(
-            "You cannot change a user whose role allows more than your own.", code="user_above_own"
-        )
+    if (lock := _user_lock(actor, user)) is not None:
+        raise lock
+    if user.id == actor.id and (changes.get("is_active") is False or "role_id" in changes):
+        # Stops an administrator locking the company out by demoting or switching off their own account.
+        raise ForbiddenError("You cannot change your own role or switch yourself off.", code="own_account")
     if "role_id" in changes:
         user.role = _role_to_give(session, actor, changes.pop("role_id"))
     if "password" in changes:
@@ -399,6 +431,11 @@ def update_user(user_id: UUID, payload: UserUpdate, session: TenantSession, acto
 # --- roles -------------------------------------------------------------------------------------------
 
 
+# Nobody hands out what they do not hold. The list of permissions says this beside each one the
+# signed-in person lacks (`locked`), and saving a role that holds one is refused with it.
+_NOT_HELD = "You cannot give a permission you do not hold yourself"
+
+
 @roles.get(
     "",
     response_model=list[RoleRead],
@@ -414,9 +451,10 @@ def list_roles(session: TenantSession, actor: CurrentUser) -> Any:
     response_model=list[PermissionInfo],
     operation_id="list_permissions",
 )
-def list_permissions(_: CurrentUser) -> Any:
-    """Every permission a role can be given, grouped and described. Any signed-in user may read it:
-    it is fixed text, and the account page uses it to say what the person's own role allows."""
+def list_permissions(actor: CurrentUser) -> Any:
+    """Every permission a role can be given, grouped and described, and whether the signed-in person
+    may give it. Any signed-in user may read it: the account page uses it to say what the person's own
+    role allows."""
     return [
         PermissionInfo(
             code=code,
@@ -424,6 +462,7 @@ def list_permissions(_: CurrentUser) -> Any:
             label=label,
             description=description,
             requires=list(REQUIRES.get(code, ())),
+            locked=None if actor.can(code) else f"{_NOT_HELD}.",
         )
         for code, (group, label, description) in DESCRIPTIONS.items()
     ]
@@ -442,10 +481,12 @@ def read_role(role_id: UUID, session: TenantSession, actor: CurrentUser) -> Any:
 def _permissions_to_store(actor: User, chosen: set[Permission]) -> list[str]:
     """What a role will hold: the chosen permissions plus whatever they need to be of any use."""
     complete = with_required(chosen)
-    beyond_own = sorted(p.value for p in complete if not actor.can(p))
+    # One the person chose comes before one that was only added because another needs it.
+    beyond_own = sorted((p for p in complete if not actor.can(p)), key=lambda p: (p not in chosen, p.value))
     if beyond_own:
+        # Named by its label, the words the person sees beside the tick box, not by its code.
         raise ForbiddenError(
-            f"You cannot give a permission you do not hold yourself ({beyond_own[0]}).",
+            f"{_NOT_HELD} ({DESCRIPTIONS[beyond_own[0]][1]}).",
             code="permission_above_own",
             field="permissions",
         )
@@ -496,15 +537,8 @@ def update_role(role_id: UUID, payload: RoleUpdate, session: TenantSession, acto
 def delete_role(role_id: UUID, session: TenantSession, actor: CurrentUser) -> None:
     """Remove a role nobody holds. The Administrator role stays."""
     role = get_or_404(session, Role, role_id)
-    if role.name == ADMIN_ROLE:
-        raise ConflictError(f"The {ADMIN_ROLE} role cannot be removed.", code="fixed_role")
     holders = _role_counts(session, [role.id]).get(role.id, 0)
-    if holders:
-        who = "1 person holds" if holders == 1 else f"{holders} people hold"
-        raise ConflictError(f"{who} this role. Give them another role first.", code="role_in_use")
-    if not actor.holds_everything_in(role):
-        raise ForbiddenError(
-            "You cannot change a role that allows more than your own.", code="role_above_own"
-        )
+    if (keep := _role_keep(actor, role, holders)) is not None:
+        raise keep
     session.delete(role)
     session.flush()

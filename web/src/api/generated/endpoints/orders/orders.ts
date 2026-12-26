@@ -89,7 +89,8 @@ export const getListOrdersUrl = (params?: ListOrdersParams,) => {
 /**
  * Orders, newest first. Without the view-all permission a user sees only their own.
  *
- * `totals` add up the confirmed orders that match the filters, over every page.
+ * `totals` add up the confirmed orders that match the filters, over every page, and are null when
+ * none does.
  * @summary List Orders
  */
 export const listOrders = async (params?: ListOrdersParams, options?: Parameters<typeof http>[1]): Promise<OrderPage> => {
@@ -140,7 +141,8 @@ export type ListOrdersQueryError = ErrorType<ErrorResponse>
 /**
  * Orders, newest first. Without the view-all permission a user sees only their own.
  *
- * `totals` add up the confirmed orders that match the filters, over every page.
+ * `totals` add up the confirmed orders that match the filters, over every page, and are null when
+ * none does.
  * @summary List Orders
  */
 export function useListOrders<TData = Awaited<ReturnType<typeof listOrders>>, TError = ErrorType<ErrorResponse>>(
@@ -156,7 +158,8 @@ export function useListOrders<TData = Awaited<ReturnType<typeof listOrders>>, TE
 /**
  * Orders, newest first. Without the view-all permission a user sees only their own.
  *
- * `totals` add up the confirmed orders that match the filters, over every page.
+ * `totals` add up the confirmed orders that match the filters, over every page, and are null when
+ * none does.
  * @summary List Orders
  */
 export function useListOrders<TData = Awaited<ReturnType<typeof listOrders>>, TError = ErrorType<ErrorResponse>>(
@@ -172,7 +175,8 @@ export function useListOrders<TData = Awaited<ReturnType<typeof listOrders>>, TE
 /**
  * Orders, newest first. Without the view-all permission a user sees only their own.
  *
- * `totals` add up the confirmed orders that match the filters, over every page.
+ * `totals` add up the confirmed orders that match the filters, over every page, and are null when
+ * none does.
  * @summary List Orders
  */
 export function useListOrders<TData = Awaited<ReturnType<typeof listOrders>>, TError = ErrorType<ErrorResponse>>(
@@ -182,7 +186,8 @@ export function useListOrders<TData = Awaited<ReturnType<typeof listOrders>>, TE
 /**
  * Orders, newest first. Without the view-all permission a user sees only their own.
  *
- * `totals` add up the confirmed orders that match the filters, over every page.
+ * `totals` add up the confirmed orders that match the filters, over every page, and are null when
+ * none does.
  * @summary List Orders
  */
 export function useListOrders<TData = Awaited<ReturnType<typeof listOrders>>, TError = ErrorType<ErrorResponse>>(

@@ -72,7 +72,7 @@ def test_another_companys_ids_match_nothing_and_add_nothing(world: World, make_c
                 continue  # a rep's own list ignores the rep filter, and shows only their own
             result = who.get("/orders", **{param: value})
             assert result["items"] == [] and result["total"] == 0, param
-            assert result["totals"]["orders"] == 0 and result["totals"]["total"] == "0.00", param
+            assert result["totals"] is None, param
 
     # Unfiltered, nothing of the other company is in the list or the sums.
     everything = supervisor.get("/orders", limit=200)
@@ -122,14 +122,7 @@ def test_a_rep_without_view_all_sees_only_their_own_flags_and_sums(world: World)
 def test_totals_match_decimal_arithmetic_over_every_row(world: World) -> None:
     # Zero rows.
     empty = world.rep.get("/orders")
-    assert empty["totals"] == {
-        "orders": 0,
-        "subtotal": "0.00",
-        "tax_total": "0.00",
-        "total": "0.00",
-        "paid": "0.00",
-        "outstanding": "0.00",
-    }
+    assert empty["totals"] is None
     # One row.
     first = world.rep.post("/orders", world.van_sale(world.packets("3")))
     one = world.rep.get("/orders")

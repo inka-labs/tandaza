@@ -14,6 +14,8 @@ export interface UserRead {
   full_name: string;
   id: string;
   is_active: boolean;
+  /** Why the signed-in person cannot change this user, as a sentence to show them; null when nothing about the user stops them */
+  locked: string | null;
   phone: string | null;
   role: RoleRef;
   role_id: string;

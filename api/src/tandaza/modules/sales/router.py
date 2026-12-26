@@ -67,7 +67,8 @@ def list_orders(
 ) -> Any:
     """Orders, newest first. Without the view-all permission a user sees only their own.
 
-    `totals` add up the confirmed orders that match the filters, over every page."""
+    `totals` add up the confirmed orders that match the filters, over every page, and are null when
+    none does."""
     conditions: list[ColumnElement[bool]] = []
     if not user.can(Permission.ORDERS_VIEW_ALL):
         conditions.append(Order.rep_id == user.id)
@@ -106,8 +107,9 @@ def list_orders(
     )
 
 
-def _totals(session: Session, conditions: list[ColumnElement[bool]]) -> s.OrderTotals:
-    """Sums over the confirmed orders matching `conditions`: two queries, however many orders."""
+def _totals(session: Session, conditions: list[ColumnElement[bool]]) -> s.OrderTotals | None:
+    """Sums over the confirmed orders matching `conditions`, or None when there are none: two queries,
+    however many orders."""
     confirmed = [Order.status == OrderStatus.CONFIRMED, *conditions]
     count, subtotal, tax_total, total = session.execute(
         select(
@@ -117,6 +119,8 @@ def _totals(session: Session, conditions: list[ColumnElement[bool]]) -> s.OrderT
             func.coalesce(func.sum(Order.total), 0),
         ).where(*confirmed)
     ).one()
+    if count == 0:
+        return None
     paid = session.scalar(
         select(func.coalesce(func.sum(PaymentAllocation.amount), 0))
         .join(Payment, Payment.id == PaymentAllocation.payment_id)

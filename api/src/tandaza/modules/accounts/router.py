@@ -68,7 +68,8 @@ def list_payments(
     limit: Limit = 50,
     offset: Offset = 0,
 ) -> Any:
-    """Payments, newest first, with sums over every page of the filtered list.
+    """Payments, newest first, with sums over every page of the filtered list (null when no payment
+    in it counts).
 
     Without the view-all permission a user sees, and is summed over, only what they collected."""
     where: list[ColumnElement[bool]] = []
@@ -116,7 +117,10 @@ def list_payments(
         total=page.total,
         limit=limit,
         offset=offset,
-        totals=s.PaymentTotals(payments=count, amount=amount, waiting=waiting, waiting_amount=waiting_amount),
+        # Nothing that counts, nothing to add up: a list of rejected payments has no sums.
+        totals=s.PaymentTotals(payments=count, amount=amount, waiting=waiting, waiting_amount=waiting_amount)
+        if count
+        else None,
     )
 
 
@@ -278,7 +282,7 @@ def list_balances(
         total=total,
         limit=limit,
         offset=offset,
-        totals=s.BalanceTotals(customers=total, balance=sums[0], overdue=sums[1]),
+        totals=s.BalanceTotals(customers=total, balance=sums[0], overdue=sums[1]) if total else None,
         overdue_after_days=service.OVERDUE_AFTER_DAYS,
     )
 
@@ -344,7 +348,7 @@ def list_open_invoices(
         total=total,
         limit=limit,
         offset=offset,
-        totals=s.InvoiceTotals(invoices=total, outstanding=sums[0]),
+        totals=s.InvoiceTotals(invoices=total, outstanding=sums[0]) if total else None,
         overdue_after_days=service.OVERDUE_AFTER_DAYS,
     )
 

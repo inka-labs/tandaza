@@ -86,6 +86,10 @@ class RoleRead(ReadSchema):
         description="Why the signed-in person cannot change this role, as a sentence to show them; "
         "null when nothing about the role itself stops them"
     )
+    cannot_remove: str | None = Field(
+        description="Why the signed-in person cannot remove this role, as a sentence to show them; "
+        "null when nothing about the role itself stops them"
+    )
     users: int = Field(description="How many users hold this role, active or not")
 
 
@@ -107,6 +111,10 @@ class PermissionInfo(ReadSchema):
     label: str
     description: str
     requires: list[Permission] = Field(description="Other permissions this one is useless without")
+    locked: str | None = Field(
+        description="Why the signed-in person cannot put this permission in a role, as a sentence to "
+        "show them; null when they can"
+    )
 
 
 class UserRead(ReadSchema):
@@ -118,6 +126,10 @@ class UserRead(ReadSchema):
     role: RoleRef
     is_active: bool
     editable: bool = Field(description="The signed-in person may change this user")
+    locked: str | None = Field(
+        description="Why the signed-in person cannot change this user, as a sentence to show them; "
+        "null when nothing about the user stops them"
+    )
 
 
 class Person(ReadSchema):

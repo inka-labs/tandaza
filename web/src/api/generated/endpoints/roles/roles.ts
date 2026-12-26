@@ -250,8 +250,9 @@ export const useCreateRole = <TError = ErrorType<ErrorResponse>,
 }
 
 /**
- * Every permission a role can be given, grouped and described. Any signed-in user may read it:
- * it is fixed text, and the account page uses it to say what the person's own role allows.
+ * Every permission a role can be given, grouped and described, and whether the signed-in person
+ * may give it. Any signed-in user may read it: the account page uses it to say what the person's own
+ * role allows.
  * @summary List Permissions
  */
 export const listPermissions = async ( options?: Parameters<typeof http>[1]): Promise<PermissionInfo[]> => {
@@ -300,8 +301,9 @@ export type ListPermissionsQueryError = ErrorType<ErrorResponse>
 
 
 /**
- * Every permission a role can be given, grouped and described. Any signed-in user may read it:
- * it is fixed text, and the account page uses it to say what the person's own role allows.
+ * Every permission a role can be given, grouped and described, and whether the signed-in person
+ * may give it. Any signed-in user may read it: the account page uses it to say what the person's own
+ * role allows.
  * @summary List Permissions
  */
 export function useListPermissions<TData = Awaited<ReturnType<typeof listPermissions>>, TError = ErrorType<ErrorResponse>>(
@@ -315,8 +317,9 @@ export function useListPermissions<TData = Awaited<ReturnType<typeof listPermiss
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPermissions>>, TError> }
 /**
- * Every permission a role can be given, grouped and described. Any signed-in user may read it:
- * it is fixed text, and the account page uses it to say what the person's own role allows.
+ * Every permission a role can be given, grouped and described, and whether the signed-in person
+ * may give it. Any signed-in user may read it: the account page uses it to say what the person's own
+ * role allows.
  * @summary List Permissions
  */
 export function useListPermissions<TData = Awaited<ReturnType<typeof listPermissions>>, TError = ErrorType<ErrorResponse>>(
@@ -330,8 +333,9 @@ export function useListPermissions<TData = Awaited<ReturnType<typeof listPermiss
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPermissions>>, TError> }
 /**
- * Every permission a role can be given, grouped and described. Any signed-in user may read it:
- * it is fixed text, and the account page uses it to say what the person's own role allows.
+ * Every permission a role can be given, grouped and described, and whether the signed-in person
+ * may give it. Any signed-in user may read it: the account page uses it to say what the person's own
+ * role allows.
  * @summary List Permissions
  */
 export function useListPermissions<TData = Awaited<ReturnType<typeof listPermissions>>, TError = ErrorType<ErrorResponse>>(
@@ -339,8 +343,9 @@ export function useListPermissions<TData = Awaited<ReturnType<typeof listPermiss
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPermissions>>, TError> }
 /**
- * Every permission a role can be given, grouped and described. Any signed-in user may read it:
- * it is fixed text, and the account page uses it to say what the person's own role allows.
+ * Every permission a role can be given, grouped and described, and whether the signed-in person
+ * may give it. Any signed-in user may read it: the account page uses it to say what the person's own
+ * role allows.
  * @summary List Permissions
  */
 export function useListPermissions<TData = Awaited<ReturnType<typeof listPermissions>>, TError = ErrorType<ErrorResponse>>(
