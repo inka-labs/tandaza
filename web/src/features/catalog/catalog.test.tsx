@@ -183,6 +183,8 @@ describe("adding a product", () => {
 
     const said = await screen.findByRole("alert");
     expect(said).toHaveTextContent("The categories could not be loaded. The server had a problem.");
+    // On a line under the field, not the block that fills an empty panel.
+    expect(said).not.toHaveClass("py-10");
     // The rest of the form is there to be filled in: a product may have no category.
     expect(screen.getByLabelText("SKU")).toBeEnabled();
 

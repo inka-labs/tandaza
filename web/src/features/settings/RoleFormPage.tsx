@@ -295,7 +295,14 @@ function RoleForm({
           </LinkButton>
           {role ? (
             removable ? (
-              <Button variant="danger" onClick={() => setRemoving(true)}>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  // A refusal from an earlier try is about then, not now.
+                  remove.reset();
+                  setRemoving(true);
+                }}
+              >
                 Remove role
               </Button>
             ) : (

@@ -106,7 +106,7 @@ test("a price refused by the API is marked on its row, and nothing was saved", a
 
   const bad = page.getByRole("textbox", { name: `Price for Refused ${sku}, Carton` });
   await expect(bad).toHaveAttribute("aria-invalid", "true");
-  await expect(page.getByText("Enter a number like 12.50.")).toHaveCount(1);
+  await expect(page.getByText("Use at most 2 decimal places.")).toHaveCount(1);
   await expect(page.getByRole("alert")).toHaveCount(0);
   // The edits are still there, and the good price was not saved either.
   await expect(page.getByRole("textbox", { name: `Price for Refused ${sku}, Packet` })).toHaveValue("12.50");

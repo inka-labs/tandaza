@@ -172,12 +172,25 @@ export function OrderPage() {
       actions={
         <>
           {decide ? (
-            <Button variant="primary" onClick={() => setAsking("confirm")}>
+            <Button
+              variant="primary"
+              onClick={() => {
+                // A refusal from an earlier try is about then, not now.
+                confirm.reset();
+                setAsking("confirm");
+              }}
+            >
               Confirm order
             </Button>
           ) : null}
           {decide ? (
-            <Button variant="danger" onClick={() => setAsking("cancel")}>
+            <Button
+              variant="danger"
+              onClick={() => {
+                cancel.reset();
+                setAsking("cancel");
+              }}
+            >
               Cancel order
             </Button>
           ) : null}

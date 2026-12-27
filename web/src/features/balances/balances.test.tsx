@@ -163,7 +163,7 @@ describe("customer balances", () => {
     expect(params(api.to("GET /api/v1/balances")[0])).toEqual({ limit: "25", offset: "0" });
     expect(screen.getByLabelText("Route")).toHaveValue("");
     expect(screen.getByLabelText("Overdue only")).not.toBeChecked();
-    expect(screen.getByLabelText("Include customers who owe nothing")).not.toBeChecked();
+    expect(screen.getByLabelText("Include customers who owe nothing or have paid ahead")).not.toBeChecked();
     expect(screen.getByRole("button", { name: "Filters" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
   });
@@ -174,6 +174,16 @@ describe("customer balances", () => {
     await screen.findByText("Nobody owes anything");
     expect(screen.queryByText("Customers")).not.toBeInTheDocument();
     expect(screen.queryByRole("definition")).not.toBeInTheDocument();
+  });
+
+  it("shows the sums whenever the API sent them, whatever their count says", async () => {
+    mockApi({
+      "GET /api/v1/balances": () =>
+        balancePage([owing], 1, { balance: "0.00", overdue: "0.00", customers: 0 }),
+    });
+    open("/balances", VIEW);
+    await screen.findByRole("link", { name: "Imani Wholesalers Kangemi" });
+    expect(screen.getByText("Customers")).toBeInTheDocument();
   });
 
   it("agrees with the front page's overdue count: overdue only, and everyone is considered", async () => {
@@ -217,7 +227,7 @@ describe("customer balances", () => {
     mockApi({ "GET /api/v1/balances": () => balancePage([owing]) });
     const { router } = open("/balances?page=3", VIEW);
     await screen.findByRole("link", { name: "Imani Wholesalers Kangemi" });
-    await userEvent.click(screen.getByLabelText("Include customers who owe nothing"));
+    await userEvent.click(screen.getByLabelText("Include customers who owe nothing or have paid ahead"));
     expect(router.state.location.search).toBe("?all=1");
   });
 
@@ -367,6 +377,15 @@ describe("unpaid invoices", () => {
     await screen.findByText("No unpaid invoices");
     expect(screen.queryByText("Invoices")).not.toBeInTheDocument();
     expect(screen.queryByRole("definition")).not.toBeInTheDocument();
+  });
+
+  it("shows the invoices' sums whenever the API sent them, whatever their count says", async () => {
+    mockApi({
+      "GET /api/v1/balances/invoices": () => invoicePage([invoice], { invoices: 0, outstanding: "0.00" }),
+    });
+    open("/balances/invoices", VIEW);
+    await screen.findAllByText(invoice.number);
+    expect(screen.getByText("Invoices")).toBeInTheDocument();
   });
 
   it("asks for one customer, the search, the route and overdue only, as the address says", async () => {

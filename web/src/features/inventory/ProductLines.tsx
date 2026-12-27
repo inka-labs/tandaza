@@ -70,6 +70,17 @@ export function ProductLines({
     return result.items.map((one) => ({ id: one.id, label: one.name, hint: one.sku }));
   }
 
+  const list = useRef<HTMLDivElement>(null);
+  // Puts the keyboard on a line's product picker once the lines have been drawn again: the new line's
+  // after Add a product, the one that took a removed line's place after Remove.
+  function focusLine(index: number) {
+    window.setTimeout(() => {
+      const lines = list.current?.querySelectorAll<HTMLElement>("fieldset[data-line]") ?? [];
+      // The line now at that place, or the last one when the last was removed.
+      (lines[index] ?? lines[lines.length - 1])?.querySelector<HTMLElement>("button")?.focus();
+    });
+  }
+
   function choose(index: number, option: PickerOption | null) {
     const product = option ? (found.current.get(option.id) ?? null) : null;
     const base = product?.units.find((unit) => unit.is_base);
@@ -77,7 +88,7 @@ export function ProductLines({
   }
 
   return (
-    <div className="flex flex-col">
+    <div ref={list} className="flex flex-col">
       {lines.map((line, index) => {
         const number = index + 1;
         const locked = disabled || line.recorded;
@@ -90,6 +101,7 @@ export function ProductLines({
         return (
           <fieldset
             key={line.key}
+            data-line={line.key}
             className="min-w-0 grid gap-x-4 gap-y-3 border-rule py-4 first:pt-0 not-first:border-t sm:grid-cols-4"
           >
             <legend className="sr-only">Product {number}</legend>
@@ -168,7 +180,10 @@ export function ProductLines({
                     variant="quiet"
                     className="-ml-3"
                     disabled={disabled}
-                    onClick={() => onRemove(index)}
+                    onClick={() => {
+                      onRemove(index);
+                      focusLine(index);
+                    }}
                     about={line.product?.name ?? `product ${number}`}
                   >
                     Remove
@@ -181,7 +196,16 @@ export function ProductLines({
         );
       })}
       <div className="border-t border-rule pt-4">
-        <Button size="sm" variant="quiet" className="-ml-3" onClick={onAdd} disabled={disabled}>
+        <Button
+          size="sm"
+          variant="quiet"
+          className="-ml-3"
+          onClick={() => {
+            onAdd();
+            focusLine(lines.length);
+          }}
+          disabled={disabled}
+        >
           Add a product
         </Button>
       </div>

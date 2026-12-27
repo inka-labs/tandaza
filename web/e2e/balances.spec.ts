@@ -108,7 +108,7 @@ test("filters live in the address, customers who owe nothing are left out until 
   await expect(page).toHaveURL(/\?q=Settled/);
   await expect(page.getByText("No customers match")).toBeVisible();
 
-  await page.getByLabel("Include customers who owe nothing").click();
+  await page.getByLabel("Include customers who owe nothing or have paid ahead").click();
   await expect(page).toHaveURL(/all=1/);
   await expect(page.getByRole("link", { name })).toBeVisible();
   // Said in words by the API's standing, so no sign needs explaining.
@@ -118,7 +118,7 @@ test("filters live in the address, customers who owe nothing are left out until 
   // The address alone is enough to open the same list.
   await page.reload();
   await expect(page.getByRole("link", { name })).toBeVisible();
-  await expect(page.getByLabel("Include customers who owe nothing")).toBeChecked();
+  await expect(page.getByLabel("Include customers who owe nothing or have paid ahead")).toBeChecked();
 });
 
 test("unpaid invoices show the API's figures, and choosing a customer narrows them to that customer", async ({

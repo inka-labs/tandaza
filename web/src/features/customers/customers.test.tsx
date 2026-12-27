@@ -228,6 +228,31 @@ describe("changing a customer", () => {
     expect(api.calls.filter((call) => call.method !== "GET")).toHaveLength(0);
   });
 
+  it("asks again for the customer itself when it is the customer that could not be read", async () => {
+    let fail = true;
+    const api = mockApi({
+      ...lookups,
+      [`GET /api/v1/customers/${baraka.id}`]: () =>
+        fail ? refusal(500, "server_error", "The server had a problem.") : baraka,
+    });
+    open(`/customers/${baraka.id}/edit`, MANAGE);
+    expect(await screen.findByText("The server had a problem.")).toBeInTheDocument();
+    fail = false;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByLabelText(/^Name/)).toHaveValue(baraka.name);
+    expect(api.to(`GET /api/v1/customers/${baraka.id}`)).toHaveLength(2);
+  });
+
+  it("opens for a role that may not see routes or price lists, and asks for neither", async () => {
+    const api = mockApi(lookups);
+    open("/customers/new", ["customers.view", "customers.manage"]);
+    expect(await screen.findByLabelText(/^Name/)).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading the form" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Route/)).not.toBeInTheDocument();
+    expect(api.to("GET /api/v1/geography/routes")).toHaveLength(0);
+    expect(api.to("GET /api/v1/catalog/price-lists")).toHaveLength(0);
+  });
+
   it("says the customer was not found for an id the API does not know", async () => {
     mockApi({
       ...lookups,

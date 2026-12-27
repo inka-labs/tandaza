@@ -330,6 +330,25 @@ async function startSale() {
 }
 
 describe("a new sale", () => {
+  it("keeps the person's place when a line is removed: the keyboard goes to the line that took its place", async () => {
+    const carton = {
+      ...sellable,
+      product_unit_id: "cccccccc-cccc-4ccc-8ccc-ccccccccccc2",
+      unit_name: "Carton",
+      factor: "24",
+    };
+    saleApi({ "GET /api/v1/orders/sellable": () => page([sellable, carton]) });
+    open("/orders/new", SELL);
+    await startSale();
+    await userEvent.click(screen.getByRole("button", { name: "Add Coast Drinking Chocolate 200g, Carton" }));
+
+    screen.getByRole("button", { name: "Remove Coast Drinking Chocolate 200g, Packet" }).focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(screen.getByLabelText("Quantity of Coast Drinking Chocolate 200g, Carton")).toHaveFocus(),
+    );
+  });
+
   it("preselects the person's only van, and sells what the server priced, sending the typed quantity as text", async () => {
     const api = saleApi();
     const { router } = open("/orders/new", SELL);
@@ -475,9 +494,11 @@ describe("a new sale", () => {
     saleApi();
     open("/orders/new", SELL);
     await screen.findByText("No products yet");
-    const total = screen.getAllByText(/^Total \(/, { selector: "dt" }).at(-1) as HTMLElement;
-    expect(total.nextElementSibling).toHaveTextContent("Not yet known");
-    expect(total.nextElementSibling).not.toHaveClass("border-double");
+    for (const label of [/^Subtotal \(/, /^Tax \(/, /^Total \(/]) {
+      const term = screen.getAllByText(label, { selector: "dt" }).at(-1) as HTMLElement;
+      expect(term.nextElementSibling).toHaveTextContent("Not yet known");
+      expect(term.nextElementSibling).not.toHaveClass("border-double");
+    }
   });
 
   it("says a quote refused with no field is a refusal under the totals", async () => {
@@ -794,6 +815,27 @@ describe("the stamp and a refusal on one order", () => {
     await within(dialog).findByText("Not enough stock of Coast: 15 on hand, 480 needed.");
     expect(within(dialog).getByRole("button", { name: "Confirm order" })).toBeEnabled();
     expect(within(dialog).getByRole("button", { name: "Keep as draft" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["Confirm order", "confirm", "Keep as draft"],
+    ["Cancel order", "cancel", "Keep order"],
+  ])("does not show an earlier refusal when %s is asked again", async (action, route, keep) => {
+    mockApi({
+      [`GET /api/v1/orders/${ORDER}`]: () => draft(),
+      [`POST /api/v1/orders/${ORDER}/${route}`]: () => refusal(409, "busy", "An earlier answer."),
+    });
+    open(`/orders/${ORDER}`, SELL);
+    await userEvent.click(await screen.findByRole("button", { name: action }));
+    let dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: action }));
+    await within(dialog).findByText("An earlier answer.");
+    await userEvent.click(within(dialog).getByRole("button", { name: keep }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: action }));
+    dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("says a refused cancel inside its dialog, as the shared refusal, and keeps the dialog open", async () => {

@@ -286,6 +286,17 @@ describe("stock movement", () => {
     expect(api.to("GET /api/v1/inventory/movement")).toHaveLength(1);
   });
 
+  it("waits the same way when it is the To that has been cleared", async () => {
+    const api = mockApi({ ...lists, "GET /api/v1/inventory/movement": () => page([]) });
+    const { router } = open("/inventory/movement?from=2026-12-01&to=2026-12-20", VIEW);
+    await screen.findByText("No stock movement");
+    await userEvent.clear(screen.getByLabelText("To"));
+    expect(await screen.findByText("Choose both dates to see the movement.")).toBeInTheDocument();
+    expect(screen.getByLabelText("To")).toHaveValue("");
+    expect(router.state.location.search).toMatch(/(^|[?&])to=(&|$)/);
+    expect(api.to("GET /api/v1/inventory/movement")).toHaveLength(1);
+  });
+
   it("shows the API's sentence when the period is the wrong way round, with no Try again", async () => {
     mockApi({
       ...lists,
@@ -634,6 +645,22 @@ describe("receiving stock", () => {
     await userEvent.selectOptions(screen.getByLabelText(/^Pack/), pack);
     await userEvent.type(screen.getByLabelText(/^Quantity/), quantity);
   }
+
+  it("puts the keyboard on the new line's product after Add a product, and on the next line after Remove", async () => {
+    mockApi(lookups);
+    open(`/inventory/receive?warehouse=${STORE}`, MANAGE);
+    await screen.findByLabelText("Warehouse");
+    await userEvent.click(screen.getByRole("button", { name: "Add a product" }));
+    await waitFor(() => expect(screen.getAllByLabelText(/^Product/)[1]).toHaveFocus());
+    await userEvent.click(screen.getByRole("button", { name: "Add a product" }));
+    await waitFor(() => expect(screen.getAllByLabelText(/^Product/)[2]).toHaveFocus());
+
+    // Remove the second of three: the one that was third takes its place, and the keyboard.
+    screen.getByRole("button", { name: "Remove product 2" }).focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(screen.getAllByLabelText(/^Product/)).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByLabelText(/^Product/)[1]).toHaveFocus());
+  });
 
   it("sends a delivery as one document, the pack left out for the base unit, and goes to the statement", async () => {
     const api = mockApi({

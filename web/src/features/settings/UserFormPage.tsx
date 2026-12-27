@@ -313,7 +313,15 @@ function UserForm({
             {user && !own ? (
               <div>
                 {user.is_active ? (
-                  <Button variant="danger" size="sm" onClick={() => setSwitching(true)}>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    onClick={() => {
+                      // A refusal from an earlier try is about then, not now.
+                      toggle.reset();
+                      setSwitching(true);
+                    }}
+                  >
                     Switch off user
                   </Button>
                 ) : (

@@ -22,18 +22,22 @@ export function RolesPage() {
       id: "name",
       header: "Role",
       essential: true,
-      fill: true,
+      // The long list beside it is what takes the space that is left. The name wraps only between
+      // words, so its narrowest is its longest word and it is never broken inside one (Accountan/t).
       cell: (role) => (
-        <TextLink to={`/settings/roles/${role.id}/edit`}>
-          {role.name}
-          {role.id === mine.id ? <span className="font-normal text-ink-2"> (yours)</span> : null}
-        </TextLink>
+        <span className="whitespace-normal">
+          <TextLink to={`/settings/roles/${role.id}/edit`}>
+            {role.name}
+            {role.id === mine.id ? <span className="font-normal text-ink-2"> (yours)</span> : null}
+          </TextLink>
+        </span>
       ),
     },
     {
       id: "allows",
       header: "Allows",
       under: "name",
+      fill: true,
       cell: (role) => (permissions.data ? allowsText(role, permissions.data) : ""),
     },
     {

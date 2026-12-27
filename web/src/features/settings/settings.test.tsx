@@ -390,6 +390,32 @@ describe("changing a user", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("does not carry a switch-off refusal over to the next time the dialog is opened, nor beside the next answer", async () => {
+    let answers = 0;
+    mockApi({
+      ...lookups,
+      [`GET /api/v1/users/${WAMBUI}`]: () => wambui,
+      [`PATCH /api/v1/users/${WAMBUI}`]: () => {
+        answers += 1;
+        return refusal(409, "busy", answers === 1 ? "First answer." : "Second answer.");
+      },
+    });
+    open(`/settings/users/${WAMBUI}/edit`, MANAGE);
+    await userEvent.click(await screen.findByRole("button", { name: "Switch off user" }));
+    let dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Switch off user" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("First answer.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Switch off user" }));
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent("Second answer."));
+    expect(within(dialog).getAllByRole("alert")).toHaveLength(1);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Keep them on" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: "Switch off user" }));
+    dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("offers to switch a switched-off user on, with no second look", async () => {
     const api = mockApi({
       ...lookups,
@@ -437,6 +463,14 @@ describe("changing a user", () => {
     open(`/settings/users/${boss.id}/edit`, MANAGE);
     expect(await screen.findByRole("note")).toHaveTextContent(BOSS_LOCKED);
     expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+  });
+
+  it("puts the note about a user who may not be changed above their details, not inside them", async () => {
+    mockApi({ ...lookups, [`GET /api/v1/users/${boss.id}`]: () => boss });
+    open(`/settings/users/${boss.id}/edit`, MANAGE);
+    const note = await screen.findByRole("note");
+    const details = screen.getByRole("heading", { name: "Details" }).closest("section") as HTMLElement;
+    expect(details).not.toContainElement(note);
   });
 
   it("says nothing of its own about a user who may not be changed when the API gave no sentence", async () => {
@@ -746,6 +780,62 @@ describe("a role's form", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(sentence);
     expect(within(dialog).getByRole("button", { name: "Remove role" })).toBeEnabled();
     expect(within(dialog).getByRole("button", { name: "Keep it" })).toBeInTheDocument();
+  });
+
+  it("does not carry a refusal over to the next time the dialog is opened, nor beside the next answer", async () => {
+    let answers = 0;
+    mockApi({
+      ...lookups,
+      [`GET /api/v1/roles/${REP_ROLE}`]: () => role(REP_ROLE, "Sales Rep", [], { cannot_remove: null }),
+      [`DELETE /api/v1/roles/${REP_ROLE}`]: () => {
+        answers += 1;
+        return refusal(409, "busy", answers === 1 ? "First answer." : "Second answer.");
+      },
+    });
+    open(`/settings/roles/${REP_ROLE}/edit`, MANAGE);
+    await userEvent.click(await screen.findByRole("button", { name: "Remove role" }));
+    let dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove role" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("First answer.");
+
+    // Asked again: only the new answer is said.
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove role" }));
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent("Second answer."));
+    expect(within(dialog).getAllByRole("alert")).toHaveLength(1);
+
+    // Closed and opened again: nothing is said until it is asked.
+    await userEvent.click(within(dialog).getByRole("button", { name: "Keep it" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: "Remove role" }));
+    dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("withdraws Remove once the role turns read-only under the dialog, though the API still says it could go", async () => {
+    let locked = false;
+    mockApi({
+      ...lookups,
+      [`GET /api/v1/roles/${REP_ROLE}`]: () =>
+        role(REP_ROLE, "Sales Rep", [], {
+          cannot_remove: null,
+          locked: locked ? "You cannot change a role that allows more than your own." : null,
+        }),
+      [`DELETE /api/v1/roles/${REP_ROLE}`]: () => {
+        locked = true;
+        return refusal(409, "busy", "Something changed.");
+      },
+    });
+    open(`/settings/roles/${REP_ROLE}/edit`, MANAGE);
+    await userEvent.click(await screen.findByRole("button", { name: "Remove role" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove role" }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("dialog"))
+          .getAllByRole("button")
+          .map((one) => one.textContent),
+      ).toEqual(["Close"]),
+    );
   });
 
   it("offers no removal for a role the API says cannot be removed", async () => {

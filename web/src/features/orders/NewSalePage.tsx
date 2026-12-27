@@ -355,7 +355,8 @@ export function NewSalePage() {
       header: "Quantity",
       align: "end",
       essential: true,
-      width: "6rem",
+      // Room for six figures in the box: a quantity is never hidden behind its own edge.
+      width: "7.5rem",
       cell: (line) => (
         <Field
           label={`Quantity of ${line.product_name}, ${line.unit_name}`}
@@ -403,7 +404,19 @@ export function NewSalePage() {
           size="sm"
           variant="quiet"
           aria-label={`Remove ${line.product_name}, ${line.unit_name}`}
-          onClick={() => setLines((now) => now.filter((one) => one.key !== line.key))}
+          onClick={() => {
+            // The keyboard goes on to the line that takes this one's place (or the one above, for the
+            // last), so a person working down the lines keeps their place. With none left, the page's
+            // heading takes it.
+            const at = lines.indexOf(line);
+            const next = lines[at + 1] ?? lines[at - 1];
+            setLines((now) => now.filter((one) => one.key !== line.key));
+            if (next) {
+              window.setTimeout(() =>
+                document.querySelector<HTMLElement>(`[data-quantity="${CSS.escape(next.key)}"]`)?.focus(),
+              );
+            }
+          }}
         >
           <X aria-hidden="true" className="size-4 md:hidden" />
           <span className="max-md:sr-only">Remove</span>

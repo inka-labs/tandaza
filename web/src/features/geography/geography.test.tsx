@@ -660,6 +660,8 @@ describe("adding a territory", () => {
     // What could not be loaded, then what the API said about it, under the field it is for.
     const said = await screen.findByRole("alert");
     expect(said).toHaveTextContent("The regions could not be loaded. The server had a problem.");
+    // On a line under the field, not the block that fills an empty panel.
+    expect(said).not.toHaveClass("py-10");
     expect(screen.getByLabelText("Name")).toBeEnabled();
 
     fail = false;

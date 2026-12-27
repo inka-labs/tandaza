@@ -142,7 +142,7 @@ export function BalancesPage() {
         />
         <Checkbox
           className="h-10 items-center"
-          label="Include customers who owe nothing"
+          label="Include customers who owe nothing or have paid ahead"
           checked={showAll}
           onChange={(event) => setFilter("all", event.target.checked ? "1" : "")}
         />
