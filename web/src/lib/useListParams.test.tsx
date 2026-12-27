@@ -112,7 +112,8 @@ function Checked() {
 function Forgetful() {
   const [filters, setFilter] = useListParams(
     { status: "confirmed" },
-    { shapes: { status: oneOf(["draft", "confirmed"]) } },
+    // The default is left out of the shape on purpose: it may always be set, whatever the shape says.
+    { shapes: { status: oneOf(["draft"]) } },
   );
   const [said, setSaid] = useState("");
   return (

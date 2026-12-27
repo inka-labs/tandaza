@@ -131,6 +131,7 @@ test("on a phone the menu opens as one list of every page", async ({ page, signI
 
 test("on a phone the tab of the page in view is whole, though the row of tabs is wider than the screen", async ({
   page,
+  api,
   signIn,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -146,4 +147,17 @@ test("on a phone the tab of the page in view is whole, though the row of tabs is
     // Whole, give or take the fraction of a pixel a sideways scroll rounds away.
     await expect(tab).toBeInViewport({ ratio: 0.99 });
   }
+
+  // And when the person moves to another of the section's pages without the app reloading, by a link
+  // in the page (a tab clicked here would be scrolled into view by the click itself).
+  await api.post("/api/v1/inventory/warehouses", { code: `S${Date.now() % 100000}`, name: "Side store" });
+  await signIn("/inventory/warehouses");
+  const tabs = page.getByRole("navigation", { name: "Inventory pages" });
+  await expect(tabs.getByRole("link", { name: "Warehouses and vans" })).toBeInViewport({ ratio: 0.99 });
+  await page
+    .getByRole("link", { name: /^See stock/ })
+    .first()
+    .click();
+  await expect(page.getByRole("heading", { level: 1, name: "Stock on hand" })).toBeVisible();
+  await expect(tabs.getByRole("link", { name: "Stock on hand" })).toBeInViewport({ ratio: 0.99 });
 });

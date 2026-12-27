@@ -67,10 +67,10 @@ test("what the API refuses is said beside the field it is about", async ({ page,
   const limit = page.getByLabel(/^Credit limit/);
   await expect(limit).toHaveAttribute("aria-invalid", "true");
   await expect(limit).toBeFocused();
-  await expect(page.getByText("Enter a number like 12.50.")).toBeVisible();
+  await expect(page.getByText("Use at most 2 decimal places.")).toBeVisible();
 
   await limit.fill("12.34");
-  await expect(page.getByText("Enter a number like 12.50.")).toBeHidden();
+  await expect(page.getByText("Use at most 2 decimal places.")).toBeHidden();
   await page.getByRole("button", { name: "Add customer" }).click();
 
   // Then that the code is free.
@@ -122,6 +122,34 @@ test("categories can be added, renamed and switched off", async ({ page, signIn 
 
   await page.getByRole("button", { name: "Switch off Kiosk and duka" }).click();
   await expect(page.getByRole("row").filter({ hasText: "Kiosk and duka" })).toContainText("Switched off");
+});
+
+test("a button whose save takes a moment keeps the keyboard, and the next Tab goes on from it", async ({
+  page,
+  api,
+  signIn,
+}) => {
+  // Names of this test's own: the tests in a file share one company.
+  const slow = "Slow Save Duka";
+  for (const name of ["Slow Save Mart", "Slow Save Wholesaler", slow])
+    await api.post("/api/v1/customer-categories", { name });
+  // Every change takes half a second to come back, as it may on a slow connection.
+  await page.route("**/api/v1/customer-categories/**", async (route) => {
+    if (route.request().method() !== "GET") await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.continue();
+  });
+  await signIn("/customers/categories");
+  await page.getByRole("button", { name: `Switch off ${slow}`, exact: true }).focus();
+  await page.keyboard.press("Enter");
+
+  // While it works, and after: the keyboard is on the button that was pressed, never on nothing.
+  await page.waitForTimeout(150);
+  await expect(page.getByRole("button", { name: new RegExp(`^Switch (off|on) ${slow}$`) })).toBeFocused();
+  const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: slow, exact: true }) });
+  await expect(row).toContainText("Switched off");
+  await expect(page.getByRole("button", { name: `Switch on ${slow}`, exact: true })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.getByRole("link", { name: slow, exact: true })).toBeFocused();
 });
 
 test("the customer pages pass the accessibility checks and fit a phone", async ({

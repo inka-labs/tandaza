@@ -158,6 +158,10 @@ describe("someone with a sign-in saved in this browser", () => {
     await waitFor(() => expect(first.state.location.search).toBe("?q=%20%20"));
     expect(bar()).toHaveValue("");
     expect(api.calls.filter((call) => call.url.searchParams.has("q"))).toHaveLength(0);
+
+    // A text with spaces round it is shown as it is searched for, without them.
+    await first.navigate("/search?q=%20%20tea%20%20");
+    await waitFor(() => expect(bar()).toHaveValue("tea"));
   });
 
   it("gets the sign-in page when the saved sign-in has run out", async () => {

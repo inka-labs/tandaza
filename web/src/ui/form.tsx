@@ -95,13 +95,22 @@ export function Form({ error, onSubmit, className, children, ...props }: FormPro
     if (error) alert.current?.scrollIntoView({ block: "nearest" });
   }, [error, problems]);
 
+  const general = error && problems.length === 0 ? problemText(error) : null;
+
+  // A refusal with no field to go to: the keyboard goes to what it says, at the top of the form, so a
+  // screen reader reads it and the next Tab starts from there.
+  // (Once there is something at the top to go to: messages with no field are found after drawing.)
+  const saidAtTop = general !== null || unplaced.length > 0;
+  useLayoutEffect(() => {
+    if (!error || !saidAtTop || form.current?.querySelector('[aria-invalid="true"]')) return;
+    alert.current?.focus({ preventScroll: true });
+  }, [error, saidAtTop]);
+
   function noteEdit(event: FormEvent<HTMLFormElement>) {
     const holder = (event.target as HTMLElement).closest<HTMLElement>("[data-field]");
     const names = (holder?.dataset.field ?? "").split(" ").filter((name) => beside.has(name));
     if (names.length > 0) setEdited({ error, names: new Set([...editedNames, ...names]) });
   }
-
-  const general = error && problems.length === 0 ? problemText(error) : null;
 
   return (
     <ProblemsContext value={beside}>
@@ -120,6 +129,7 @@ export function Form({ error, onSubmit, className, children, ...props }: FormPro
           <div
             ref={alert}
             role="alert"
+            tabIndex={-1}
             className="scroll-mt-24 border-b border-ink-red pb-2 font-semibold text-ink-red"
           >
             {general ? <p>{general}</p> : null}

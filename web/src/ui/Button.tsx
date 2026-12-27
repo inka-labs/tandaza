@@ -1,6 +1,6 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import { LoaderCircle } from "lucide-react";
-import type { ButtonHTMLAttributes, Ref } from "react";
+import { type ButtonHTMLAttributes, type Ref, useState } from "react";
 import { Link, type LinkProps } from "react-router";
 import { type Content, cn } from "@/ui/cn";
 
@@ -38,7 +38,7 @@ const button = cva(
 type Look = VariantProps<typeof button>;
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, Look {
-  /** Shows a spinner and stops further presses while the action is under way. */
+  /** Shows a spinner and refuses further presses while the action is under way, keeping the keyboard. */
   loading?: boolean;
   icon?: Content;
   /**
@@ -57,16 +57,41 @@ export function Button({
   about,
   className,
   children,
-  disabled,
+  disabled = false,
   type = "button",
+  onClick,
+  onFocus,
+  onBlur,
   ...props
 }: ButtonProps) {
+  // A focused button that turns disabled drops the keyboard on nothing, and the person loses their
+  // place: a Save that greys once there is nothing left to save, a row's switch while every row waits
+  // for one save. So while it has the keyboard it is only marked unavailable (aria-disabled) and
+  // refuses presses; it becomes disabled for real once the keyboard moves on. The same while its
+  // action is under way (`loading`).
+  const [focused, setFocused] = useState(false);
+  const refuses = disabled || loading;
   return (
     <button
       type={type}
       className={cn(button({ variant, size }), className)}
-      disabled={disabled || loading}
+      disabled={disabled && !focused}
+      aria-disabled={(refuses && (focused || loading)) || undefined}
       aria-busy={loading || undefined}
+      onFocus={(event) => {
+        setFocused(true);
+        onFocus?.(event);
+      }}
+      onBlur={(event) => {
+        setFocused(false);
+        onBlur?.(event);
+      }}
+      onClick={(event) => {
+        // Also stops Enter in a field submitting the form again, which the browser does by pressing
+        // the form's submit button.
+        if (refuses) return event.preventDefault();
+        onClick?.(event);
+      }}
       {...props}
     >
       {loading ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : icon}

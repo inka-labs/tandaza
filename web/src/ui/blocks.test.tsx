@@ -105,6 +105,108 @@ describe("a button repeated on every row", () => {
   });
 });
 
+describe("a button whose action is under way", () => {
+  it("keeps the keyboard, says it is busy, and refuses another press", async () => {
+    const pressed = vi.fn();
+    const { rerender } = render(<Button onClick={pressed}>Save changes</Button>);
+    const button = screen.getByRole("button", { name: "Save changes" });
+    button.focus();
+    rerender(
+      <Button onClick={pressed} loading>
+        Save changes
+      </Button>,
+    );
+    // Not disabled: a focused button that turns disabled drops the keyboard on nothing.
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAttribute("aria-busy", "true");
+    await userEvent.click(button);
+    expect(pressed).not.toHaveBeenCalled();
+  });
+
+  it("keeps the keyboard when it turns unavailable under it, and is disabled once the keyboard moves on", async () => {
+    const pressed = vi.fn();
+    const { rerender } = render(
+      <>
+        <Button onClick={pressed}>Save changes</Button>
+        <Button>Cancel</Button>
+      </>,
+    );
+    const save = screen.getByRole("button", { name: "Save changes" });
+    save.focus();
+    // Saved: nothing left to save, so the page disables it.
+    rerender(
+      <>
+        <Button onClick={pressed} disabled>
+          Save changes
+        </Button>
+        <Button>Cancel</Button>
+      </>,
+    );
+    expect(save).toHaveFocus();
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Enter}");
+    expect(pressed).not.toHaveBeenCalled();
+
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    expect(save).toBeDisabled();
+  });
+
+  it("is not pressed again by Enter in a field of its form", async () => {
+    const sent = vi.fn();
+    render(
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          sent();
+        }}
+      >
+        <label>
+          Name <input />
+        </label>
+        <Button type="submit" loading>
+          Save changes
+        </Button>
+      </form>,
+    );
+    await userEvent.type(screen.getByLabelText("Name"), "Kiosk{Enter}");
+    expect(sent).not.toHaveBeenCalled();
+  });
+});
+
+describe("a refusal with no field to go to", () => {
+  it("takes the keyboard to what it says, at the top of the form", () => {
+    const { rerender } = render(
+      <Form error={null} onSubmit={() => {}}>
+        <Button type="submit">Record payment</Button>
+      </Form>,
+    );
+    screen.getByRole("button", { name: "Record payment" }).focus();
+    rerender(
+      <Form
+        error={new ApiError(422, "over", "The amounts add up to more than the payment.", [], null)}
+        onSubmit={() => {}}
+      >
+        <Button type="submit">Record payment</Button>
+      </Form>,
+    );
+    expect(screen.getByRole("alert")).toHaveFocus();
+  });
+
+  it("leaves it to the field when there is one to go to", () => {
+    render(
+      <Form error={refused([{ field: "name", message: "This cannot be empty." }])} onSubmit={() => {}}>
+        <Field label="Name" name="name" required>
+          <TextInput name="name" />
+        </Field>
+      </Form>,
+    );
+    expect(screen.getByLabelText(/^Name/)).toHaveFocus();
+  });
+});
+
 describe("a refusal that is not about a field", () => {
   it("says the API's sentence as an alert, and nothing at all when there is nothing to say", () => {
     const { rerender } = render(<Refusal error={undefined} />);
@@ -281,6 +383,24 @@ describe("something that could not be loaded", () => {
       expect(screen.queryByRole("button")).not.toBeInTheDocument();
     },
   );
+
+  it("fits on a line under a field when it is small, saying what could not be loaded", () => {
+    render(
+      <Problem
+        small
+        what="The categories could not be loaded."
+        error={new ApiError(500, "server_error", "The server had a problem.", [], null)}
+        onRetry={() => {}}
+      />,
+    );
+    const said = screen.getByRole("alert");
+    expect(said).toHaveTextContent("The categories could not be loaded. The server had a problem.");
+    // Not the block that fills an empty panel: no room above and below, no narrow centred column.
+    expect(said).not.toHaveClass("py-10");
+    expect(said).not.toHaveClass("max-w-md");
+    expect(said).not.toHaveClass("text-center");
+    expect(said.querySelector("p")).toHaveClass("text-sm");
+  });
 
   it("offers nothing when there is no way to ask again", () => {
     render(<Problem error={new Error("anything")} />);
