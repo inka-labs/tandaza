@@ -6,6 +6,14 @@ tracked as they move, and managers see what happened. *Tandaza* is Swahili for "
 
 An experimental product and portfolio piece. It runs locally for now.
 
+![A supervisor's day's book: every order, payment and stock movement of the day, the vans, what needs attention, and the day's total](docs/screens/day-book.png)
+
+| An order's own page | A sales rep's day on a phone |
+|---|---|
+| ![An order with its stamp, lines and closing figures](docs/screens/order.png) | ![The day's book on a phone](docs/screens/day-book-phone.png) |
+
+The pictures are of the demo company, whose data is made up (`make seed`).
+
 ## Status
 
 | Part | State |
