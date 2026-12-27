@@ -109,7 +109,7 @@ def _in_base_units(
         quantity = quantity * unit.factor
     if abs(quantity) > MAX_QUANTITY or quantity != quantity.quantize(THOUSANDTH):
         raise UnprocessableError(
-            "That quantity cannot be recorded: it is too large or too fine once counted in base units.",
+            "That quantity is too large, or has more decimal places than the product can be counted in.",
             code="invalid_quantity",
             field=f"{prefix}quantity",
         )

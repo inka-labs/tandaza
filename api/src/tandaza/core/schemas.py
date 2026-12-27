@@ -55,6 +55,17 @@ Code = Annotated[str, Field(min_length=1, max_length=50)]
 # schema says so with a pattern, which is also what lets clients check a field before sending it.
 
 
+def _too_many_places(text: str, pattern: str) -> int | None:
+    """How many decimal places the pattern allows, when `text` is a number with more than that; None
+    when it is not a number at all, or wrong in some other way."""
+    # The places allowed are in the pattern's decimal part, written `\.\d{1,N}`.
+    allowed = re.search(r"\\\.\\d\{1,(\d+)\}", pattern)
+    if not allowed or not re.fullmatch(r"-?\d+\.\d+", text):
+        return None
+    places = int(allowed.group(1))
+    return places if len(text.split(".")[1]) > places else None
+
+
 def _as_text(pattern: str, example: str) -> BeforeValidator:
     compiled = re.compile(pattern)
 
@@ -64,6 +75,9 @@ def _as_text(pattern: str, example: str) -> BeforeValidator:
         if not isinstance(value, str):
             raise PydanticCustomError("decimal_text", f'Send this as text, for example "{example}".')
         if not compiled.fullmatch(value.strip()):
+            places = _too_many_places(value.strip(), pattern)
+            if places is not None:
+                raise PydanticCustomError("decimal_places", f"Use at most {places} decimal places.")
             raise PydanticCustomError("decimal_format", f"Enter a number like {example}.")
         return value
 

@@ -111,9 +111,9 @@ def add_product_unit(product_id: UUID, payload: s.ProductUnitInput, session: Ten
     """Add a pack size. A pack's factor is fixed once created, because stock records depend on it."""
     product = get_or_404(session, Product, product_id)
     if payload.factor == 1:
-        raise UnprocessableError("The product already has its base unit (factor 1).")
+        raise UnprocessableError("This product already has the pack stock is counted in.")
     if any(u.name.lower() == payload.name.lower() for u in product.units):
-        raise UnprocessableError(f"This product already has a unit called '{payload.name}'.")
+        raise UnprocessableError(f"This product already has a pack called {payload.name}.")
     product.units.append(ProductUnit(name=payload.name, factor=payload.factor))
     session.flush()
     session.refresh(product)
@@ -150,14 +150,16 @@ def update_product_unit(
         u.id != unit.id and u.name.lower() == name.lower() for u in product.units
     ):
         raise UnprocessableError(
-            f"This product already has a unit called '{name}'.", code="duplicate_unit", field="name"
+            f"This product already has a pack called {name}.", code="duplicate_unit", field="name"
         )
     if (factor := values.get("factor")) is not None and factor != unit.factor:
         if unit.factor == 1:
-            raise UnprocessableError("The base unit's size is always 1.", code="base_unit", field="factor")
+            raise UnprocessableError(
+                "The pack stock is counted in always holds 1.", code="base_unit", field="factor"
+            )
         if factor == 1:
             raise UnprocessableError(
-                "The product already has its base unit (factor 1).", code="base_unit", field="factor"
+                "This product already has the pack stock is counted in.", code="base_unit", field="factor"
             )
         if _has_been_sold(session, unit):
             raise ConflictError("This pack has been sold, so its size cannot change.", code="unit_in_use")
@@ -180,7 +182,7 @@ def remove_product_unit(product_id: UUID, unit_id: UUID, session: TenantSession)
     product = get_or_404(session, Product, product_id)
     unit = _own_unit(session, product, unit_id)
     if unit.factor == 1:
-        raise ConflictError("The base unit cannot be removed.", code="base_unit")
+        raise ConflictError("The pack stock is counted in cannot be removed.", code="base_unit")
     if _has_been_sold(session, unit):
         raise ConflictError(
             "This pack has been sold, so it stays. Remove its prices to stop selling it.", code="unit_in_use"
@@ -334,9 +336,11 @@ def set_prices(price_list_id: UUID, payload: s.PricesUpdate, session: TenantSess
     get_or_404(session, PriceList, price_list_id)
     unit_ids = {p.product_unit_id for p in payload.prices}
     known = set(session.scalars(select(ProductUnit.id).where(ProductUnit.id.in_(unit_ids))))
-    if unknown := unit_ids - known:
+    if unit_ids - known:
         raise UnprocessableError(
-            f"No such product unit: {sorted(map(str, unknown))[0]}.", code="unknown_reference"
+            "One of these packs does not exist. Read the list again.",
+            code="unknown_reference",
+            field="prices",
         )
     rows = [
         {"price_list_id": price_list_id, "product_unit_id": p.product_unit_id, "price": p.price}

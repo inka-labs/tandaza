@@ -90,11 +90,21 @@ def ensure_available(
         have = min(now.get(product_id, ZERO), then.get(product_id, ZERO))
         if have < quantity:
             product = session.get(Product, product_id)
-            name = product.name if product else str(product_id)
+            name = product.name if product else "this product"
+            base = next((u.name for u in product.units if u.factor == 1), "") if product else ""
+            on, needed = _counted(have, base), _counted(quantity, base)
             raise UnprocessableError(
-                f"Not enough stock of {name}: {have.normalize():f} on hand, {quantity.normalize():f} needed.",
-                code="insufficient_stock",
+                f"Not enough stock of {name}: {on} on hand, {needed} needed.", code="insufficient_stock"
             )
+
+
+def _counted(quantity: Decimal, unit: str) -> str:
+    """1200 and "Packet" as "1,200 packets": digits grouped, and the pack stock is counted in."""
+    figure = f"{quantity.normalize():,f}"
+    if not unit:
+        return figure
+    word = unit.lower() if quantity == 1 else f"{unit.lower()}s"
+    return f"{figure} {word}"
 
 
 # Every stock document is a numbered page in the company's book, as an order and a payment are. The

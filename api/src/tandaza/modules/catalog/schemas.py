@@ -105,10 +105,10 @@ class ProductCreate(Schema):
     @model_validator(mode="after")
     def one_base_unit_and_unique_names(self) -> Self:
         if sum(1 for u in self.units if u.factor == 1) != 1:
-            raise ValueError("exactly one unit must have factor 1 (the base unit stock is counted in)")
+            raise ValueError("one pack must be the one stock is counted in, with a size of 1, and only one")
         names = [u.name.lower() for u in self.units]
         if len(set(names)) != len(names):
-            raise ValueError("unit names must be different")
+            raise ValueError("two packs have the same name. Give each its own")
         return self
 
 

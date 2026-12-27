@@ -48,7 +48,7 @@ class OrderDraft(Schema):
     def one_line_per_pack(self) -> Self:
         packs = [line.product_unit_id for line in self.lines]
         if len(set(packs)) != len(packs):
-            raise ValueError("each pack may appear on one line only; add the quantities together")
+            raise ValueError("each pack may appear on one line only. Add the quantities together")
         return self
 
 

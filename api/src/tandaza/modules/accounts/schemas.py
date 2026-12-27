@@ -53,7 +53,7 @@ class PaymentCreate(Schema):
         if self.method != PaymentMethod.CASH and not self.reference:
             raise ValueError(f"{_A_PAYMENT_BY[self.method]} payment needs its reference")
         if self.maturity_date is not None and self.method != PaymentMethod.CHEQUE:
-            raise ValueError("only a cheque has a date it can be banked")
+            raise ValueError("only a cheque has a date it can be banked. Leave it empty for other payments")
         orders = [a.order_id for a in self.allocations]
         if len(set(orders)) != len(orders):
             raise ValueError("the same order appears twice. Give each order one amount")

@@ -139,7 +139,7 @@ class StockReceipt(Schema):
     def one_line_per_product(self) -> Self:
         products = [line.product_id for line in self.lines]
         if len(set(products)) != len(products):
-            raise ValueError("each product may appear on one line only; add the quantities together")
+            raise ValueError("each product may appear on one line only. Add the quantities together")
         return self
 
 
@@ -166,7 +166,7 @@ class TransferCreate(Schema):
             raise ValueError("the two warehouses must be different")
         products = [line.product_id for line in self.lines]
         if len(set(products)) != len(products):
-            raise ValueError("each product may appear on one line only")
+            raise ValueError("each product may appear on one line only. Add the quantities together")
         return self
 
 

@@ -77,7 +77,9 @@ def test_the_demo_is_made_and_then_kept_trading_without_doubling(
     home = client.get(f"{API}/overview", params={"day": yesterday}, headers=headers)
     assert home.status_code == 200
     day = home.json()["day"]
-    assert day["orders"] >= 18 and Decimal(day["sold"]) > 0
+    # Each rep plans nine or more sales a day, but some end as drafts or cancelled and a few are more
+    # than the van holds, so how many are confirmed depends on the date. That there are some does not.
+    assert day["orders"] > 0 and Decimal(day["sold"]) > 0
     assert Decimal(day["sold"]) - Decimal(day["collected"]) == Decimal(day["out_on_credit"])
 
 

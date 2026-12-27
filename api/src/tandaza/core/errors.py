@@ -142,7 +142,9 @@ def _plain_message(error: dict[str, Any]) -> str:
             blank = error.get("input") in ("", None) and tuple(error["loc"])[:1] == ("body",)
             return "This is required." if blank else "This is not a valid id."
         case "enum" | "literal_error":
-            return f"Must be one of: {ctx.get('expected')}."
+            # ctx["expected"] holds the values as code ('bank_transfer') or as Python's own repr of an
+            # enum member, neither of which a person should read. The client offers the choices.
+            return "Choose one of the options offered."
         case "too_short":
             return "Add at least one."
         case "too_long":
@@ -171,7 +173,7 @@ def _validation_body(errors: Iterable[dict[str, Any]]) -> ErrorResponse:
     if general:
         detail = general[0]
     elif len(fields) == 1:
-        detail = f"{fields[0].field}: {fields[0].message}"
+        detail = f"{field_words(fields[0].field)}: {fields[0].message}"
     else:
         detail = "Some values are not valid."
     return ErrorResponse(code="invalid_request", detail=detail, fields=fields)
@@ -184,6 +186,23 @@ _UNIQUE, _NOT_NULL, _FOREIGN_KEY, _CHECK = "23505", "23502", "23503", "23514"
 
 def _words(name: str) -> str:
     return name.removesuffix("_id").replace("_", " ")
+
+
+def field_words(path: str) -> str:
+    """A field's dotted path as a person would name it: `amount` is "Amount", `customer_id` is
+    "Customer", `lines.0.quantity` is "Quantity on line 1". For `detail`, which may be shown away from
+    the field; `fields` keeps the path itself, for a form to find the field by."""
+    parts = path.split(".")
+    if parts[-1].isdigit():  # a whole line of a list: `lines.2`
+        return f"Line {int(parts[-1]) + 1}"
+    name = parts[-1]
+    words = _PLAIN_NAMES.get(name) or _words(name).capitalize()
+    line = next((part for part in reversed(parts) if part.isdigit()), None)
+    return f"{words} on line {int(line) + 1}" if line is not None else words
+
+
+# Names a person would not guess from the field's own.
+_PLAIN_NAMES = {"q": "Search"}
 
 
 def _singular(plural: str) -> str:
@@ -237,7 +256,7 @@ def _integrity_body(exc: IntegrityError) -> tuple[int, ErrorResponse]:
         field = getattr(diag, "column_name", None) or ""
         problem = FieldProblem(field=field, message="This is required.", type="missing")
         return 422, ErrorResponse(
-            code="invalid_request", detail=f"{field}: This is required.", fields=[problem]
+            code="invalid_request", detail=f"{field_words(field)}: This is required.", fields=[problem]
         )
     if sqlstate == _FOREIGN_KEY:
         return 422, ErrorResponse(

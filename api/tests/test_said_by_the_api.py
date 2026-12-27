@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 
+from tandaza.core.permissions import Permission, with_required
 from tandaza.modules.accounts import service as accounts
 from tests.conftest import Company, Session_, World
 
@@ -391,7 +392,7 @@ def test_a_refusal_never_names_a_field_or_a_method_by_its_code(world: World) -> 
         "An M-Pesa payment needs its reference.": {**pay, "method": "mpesa"},
         "A cheque payment needs its reference.": {**pay, "method": "cheque"},
         "A bank transfer payment needs its reference.": {**pay, "method": "bank_transfer"},
-        "Only a cheque has a date it can be banked.": {
+        "Only a cheque has a date it can be banked. Leave it empty for other payments.": {
             **pay,
             "method": "cash",
             "maturity_date": "2027-01-15",
@@ -421,3 +422,70 @@ def test_a_refusal_never_names_a_field_or_a_method_by_its_code(world: World) -> 
     ]
     # One day is a period: it ends on the day it starts.
     assert world.admin.get("/inventory/movement", date_from="2026-12-20", date_to="2026-12-20")["total"] >= 0
+
+
+def test_no_detail_has_a_code_name_in_it(world: World) -> None:
+    """`detail` may be shown away from its field, so it names the field as a person would, and never
+    holds a code: no snake_case, no enum value, no permission code, no Python repr."""
+    rep, admin = world.rep, world.admin
+    pay = {"customer_id": world.customer["id"], "method": "cash"}
+    entry = {"warehouse_id": world.store["id"], "product_id": world.product["id"]}
+    cases = {
+        "Amount: Must be more than 0.": rep.refused("POST", "/payments", {**pay, "amount": "0"}),
+        "Customer: This is not a valid id.": admin.refused("GET", "/orders", customer_id="abc"),
+        "Search: Use at most 100 characters.": admin.refused("GET", "/orders", q="x" * 101),
+        "Method: Choose one of the options offered.": rep.refused(
+            "POST", "/payments", {**pay, "amount": "1", "method": "cheq"}
+        ),
+        "Entry type: Choose one of the options offered.": admin.refused(
+            "POST", "/inventory/entries", {**entry, "entry_type": "recipt", "quantity": "1"}
+        ),
+        "Quantity: Use at most 3 decimal places.": admin.refused(
+            "POST", "/inventory/entries", {**entry, "entry_type": "receipt", "quantity": "0.0004"}
+        ),
+    }
+    for detail, error in cases.items():
+        assert error["detail"] == detail
+        assert "_" not in error["detail"] and "<" not in error["detail"]
+    # The field keeps its path, for a form to put the message beside it.
+    assert cases["Amount: Must be more than 0."]["fields"][0]["field"] == "amount"
+
+    # A permission the role lacks is named by the words on the role's page.
+    refused = rep.refused("GET", "/users", status=403)
+    assert refused["detail"] == "Your role does not allow this (See users and roles)."
+
+
+def test_not_enough_stock_is_said_in_the_pack_stock_is_counted_in(world: World) -> None:
+    body = {
+        "from_warehouse_id": world.store["id"],
+        "to_warehouse_id": world.van["id"],
+        "lines": [{"product_id": world.product["id"], "product_unit_id": world.carton, "quantity": "9999"}],
+    }
+    refused = world.admin.refused("POST", "/inventory/transfers", body)
+    assert refused["code"] == "insufficient_stock"
+    assert refused["detail"] == (
+        f"Not enough stock of {world.product['name']}: 120 packets on hand, 239,976 packets needed."
+    )
+
+
+def test_a_role_held_by_someone_says_so_before_it_says_it_is_above_the_persons_own(company: Company) -> None:
+    """Both are true of a role above the person's own that someone holds. The one they can act on (give
+    the holders another role) is the one they are told, by the list and by the refusal alike."""
+    _, clerk = _clerks(company)
+    company.add_user("Storekeeper", "keeper@acme.example.com")
+    role = next(r for r in clerk.get("/roles") if r["name"] == "Storekeeper")
+    assert role["cannot_remove"] == "1 person holds this role. Give them another role first."
+    response = clerk.send("DELETE", f"/roles/{role['id']}")
+    assert response.status_code == 409 and response.json()["detail"] == role["cannot_remove"]
+
+
+def test_every_role_holds_what_its_permissions_need(company: Company) -> None:
+    """A permission's `locked` is null exactly when the person holds it. That is all a save checks only
+    because every stored role already holds what its permissions need: if one did not, saving a copy of
+    one's own role could be refused for a permission marked free."""
+    admin = company.sign_in()
+    company.add_role("Lookers", ["customers.view"])
+    company.add_role("Sellers", ["orders.create"])  # needs orders.view, customers.view and more
+    for role in admin.get("/roles"):
+        held = {Permission(p) for p in role["permissions"]}
+        assert held == with_required(held), role["name"]

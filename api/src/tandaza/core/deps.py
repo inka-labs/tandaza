@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from tandaza.core.db import get_session, set_tenant
 from tandaza.core.errors import ForbiddenError, UnauthorizedError
-from tandaza.core.permissions import Permission
+from tandaza.core.permissions import DESCRIPTIONS, Permission
 from tandaza.core.security import decode_access_token
 from tandaza.modules.org.models import Tenant, User
 
@@ -53,6 +53,7 @@ def require(*permissions: Permission) -> Any:
     def check(user: CurrentUser) -> None:
         missing = [p for p in permissions if not user.can(p)]
         if missing:
-            raise ForbiddenError(f"Your role does not allow this ({missing[0].value}).")
+            # Named in the words the role's page uses for it, not by its code.
+            raise ForbiddenError(f"Your role does not allow this ({DESCRIPTIONS[missing[0]][1]}).")
 
     return Depends(check)
