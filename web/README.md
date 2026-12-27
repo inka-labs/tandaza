@@ -35,7 +35,7 @@ time; it adds what has happened on the clock since the last run.
 | `npm run typecheck:feature -- orders` | Only `src/features/orders` and what it imports. For when another area is half-written. |
 | `npm test` | Vitest. `npx vitest run src/features/orders` runs one area's tests. |
 | `npm run e2e` | Playwright, against a real API and database. `npx playwright test e2e/orders.spec.ts` runs one file. |
-| `npm run api:gen` | Regenerate `src/api/generated` after any API change. Commit the result. |
+| `npm run api:gen` | Rebuild `src/api/generated` from the committed `api/openapi.json`. After an API change run `make openapi` from the repository's root instead: it rewrites that file first, then runs this. Commit both. |
 
 ## How it is laid out
 
@@ -78,14 +78,17 @@ in. It lends the screen four things and no more: its type, its palette, its dens
   eye (stock running low). A list of one kind of thing stays white.
 - **A document's state is a rubber stamp**: `<Stamp>`, with `orderStamp(status)` and
   `paymentStamp(status)` to choose it. Small and straight in a list. Large, turned, and saying who and
-  when, on the document's own page (`stampDetail` writes that line). Stock that is running low is
+  when, on the document's own page (`stampDetail` writes that line), and on the newest rejected payment
+  under "Needs attention" on the front page: one large stamp to a view. Stock that is running low is
   stamped too: a red LOW on its yellow row. Nothing else is ever a stamp, and nothing else is ever
   turned. A record that is switched off is not a document: it says so in words, with `<InUse>`.
-- **The double rule** (`border-t-[3px] border-double border-ink`) means ruled off: the head of a page or
-  a total. It is not decoration and it is not for errors.
+- **The double rule** (3px, `border-double border-ink`) means ruled off: under the figure that is a total
+  (`<Sums>` draws it under the total that closes a document, `border-b-[3px]`), and over the day's
+  totals and the sign-in card (`border-t-[3px]`). It is not decoration and it is not for errors.
 - **Figures that are data** are in the mono face: `<Money>`, `<Quantity>`, `<When>`. The currency is named
   once, in the column heading or beside the title, never on each figure.
-- Rows are 48px at the least, controls 40px, body text 15px. Nothing is smaller than 12px.
+- Rows are 48px at the least, controls 40px (a small button, `size="sm"`, is 32px: a row's own action,
+  the pager, "Try again"), body text 15px. Nothing is smaller than 12px.
 - **Nothing is cut short with an ellipsis**, anywhere: not in a table, a picker, a menu or the bar. A name
   that does not fit runs onto a second line, and what holds it grows. Outlet names end in what tells them
   apart (Faraja Supermarket Umoja, Faraja Supermarket Kangemi). So no `truncate`, no `line-clamp`, no
@@ -285,8 +288,12 @@ marked "optional" for you.
 - **The keyboard is never left on nothing.** When a dialog closes it goes back to the button that
   opened it. If that button has gone, or goes a moment later when the record is read again (a
   confirmed order has no Confirm button), the page's heading takes it. `<Dialog>` and `<Page>` see to
-  this between them, for any control that leaves the page while it has the keyboard; a page does
-  nothing for it.
+  this between them, for any control that leaves the page while it has the keyboard. A `<Button>`
+  that turns unavailable while it has the keyboard (`loading`, or `disabled` once there is nothing left
+  to save) keeps it, refusing presses, until the keyboard moves on. A `<Form>` refusal with no field to
+  go to takes the keyboard itself. Where a page removes one of a list of lines, or adds one, it puts
+  the keyboard on the line that took the removed one's place, or on the new line, so a person working
+  down the lines keeps their place.
 - A record's edit form takes it with `values` and `resetOptions: { keepDirtyValues: true }`, never
   `defaultValues` from the record: when the record is read again (after a refusal, for one) the fields
   follow it except where the person has typed. (Two forms have no record that is read again and
@@ -403,7 +410,7 @@ its own dev server (8813), both started for you and left alone if already runnin
 |---|---|
 | `signIn(path?, person?)` | Open the app at a path, signed in as the administrator or as `person`. |
 | `person(role)` | A user holding one of the company's roles: "Supervisor", "Accountant", "Storekeeper", "Sales Rep". |
-| `api` | `get`, `post`, `patch`, `put` as the administrator, for setting up and for checking what was stored. |
+| `api` | `get`, `post`, `patch`, `put`, `delete` as the administrator, for setting up, for changing a record behind the page's back (to test a refusal), and for checking what was stored. |
 | `trading` | A product with prices, a main store, a loaded van and a customer: enough to sell. |
 | `expectAccessible()` | Fails on any accessibility rule a machine can check on the page in view. |
 | `company` | The company's short name and its administrator's sign-in. |
