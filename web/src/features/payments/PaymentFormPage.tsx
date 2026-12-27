@@ -26,6 +26,7 @@ import {
   LinkButton,
   Money,
   NoAccessPage,
+  Notice,
   notify,
   Page,
   Panel,
@@ -152,6 +153,8 @@ export function PaymentFormPage() {
       </Page>
     );
   }
+
+  const openRows = invoices.data?.items ?? [];
 
   function amountOn(row: OpenInvoiceRead): string {
     return typed[row.order_id] ?? (row.order_id === presetOrder ? row.outstanding : "");
@@ -337,6 +340,15 @@ export function PaymentFormPage() {
                 </Empty>
               }
             />
+            {openRows.length > 0 && openRows.every((row) => amountOn(row).trim() === "") ? (
+              // Said before the person presses Record payment, not found out afterwards: a payment with
+              // nothing set against an invoice pays none of them, however much the customer owes.
+              <Notice className="mx-4 mt-3 mb-0">
+                Nothing is set against an invoice yet. As it stands the whole payment will stay on the
+                customer's account as paid ahead, and every invoice above stays unpaid. Type an amount beside
+                the invoices it pays.
+              </Notice>
+            ) : null}
             {invoices.data ? (
               <p className="border-t border-rule px-4 py-3 text-sm text-ink-2">
                 Whatever you do not set against an invoice stays on the customer's account as paid ahead.

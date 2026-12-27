@@ -523,6 +523,39 @@ describe("recording a payment", () => {
     expect(body).not.toHaveProperty("maturity_date");
   });
 
+  it("sends a cheque's number and the date it can be banked", async () => {
+    const api = mockApi({ ...lookups, "POST /api/v1/payments": () => payment });
+    open(`/payments/new?customer=${CUSTOMER}`, MAY);
+    await userEvent.type(await screen.findByLabelText("Amount", { exact: true }), "100.00");
+    await userEvent.selectOptions(screen.getByLabelText("Method"), "Cheque");
+    await userEvent.type(screen.getByLabelText(/^Cheque number/), "000123");
+    await userEvent.type(screen.getByLabelText(/^Date it can be banked/), "2027-01-05");
+    await userEvent.click(screen.getByRole("button", { name: "Record payment" }));
+    await waitFor(() => expect(api.to("POST /api/v1/payments")).toHaveLength(1));
+    expect(api.to("POST /api/v1/payments")[0]?.body).toMatchObject({
+      method: "cheque",
+      reference: "000123",
+      maturity_date: "2027-01-05",
+    });
+  });
+
+  it("says before it is recorded that a payment set against no invoice leaves them all unpaid", async () => {
+    mockApi(lookups);
+    open(`/payments/new?customer=${CUSTOMER}`, MAY);
+    const said = await screen.findByText(/Nothing is set against an invoice yet/);
+    expect(said.closest('[role="note"]')).toHaveTextContent("every invoice above stays unpaid");
+    // Set against one, and the note goes: what is not set against is the ordinary paid ahead.
+    await userEvent.click(screen.getByRole("button", { name: "Use outstanding for SO-000007" }));
+    expect(screen.queryByText(/Nothing is set against an invoice yet/)).not.toBeInTheDocument();
+  });
+
+  it("does not warn about invoices a customer does not have", async () => {
+    mockApi({ ...lookups, "GET /api/v1/balances/invoices": () => invoicePage([]) });
+    open(`/payments/new?customer=${CUSTOMER}`, MAY);
+    await screen.findByText("No unpaid invoices");
+    expect(screen.queryByText(/Nothing is set against an invoice yet/)).not.toBeInTheDocument();
+  });
+
   it("does not send a banking date typed for a cheque once the method is another", async () => {
     const api = mockApi({ ...lookups, "POST /api/v1/payments": () => payment });
     open(`/payments/new?customer=${CUSTOMER}`, MAY);

@@ -324,7 +324,7 @@ function DecisionDialog({ kind, payment, possible, onClose, onDecided }: Decisio
               <Textarea value={text} maxLength={500} onChange={(event) => setText(event.target.value)} />
             </Field>
           ) : (
-            <Field label="Note (optional)" name="note">
+            <Field label="Note" name="note">
               <Textarea value={text} maxLength={500} onChange={(event) => setText(event.target.value)} />
             </Field>
           )}
