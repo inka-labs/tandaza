@@ -28,7 +28,7 @@ function Line({ to, go, children, after }: LineProps) {
   );
 }
 
-/** Low products grouped by the store they are in: "Main store: A and B are below one day's loading". */
+/** Low products grouped by the store they are in: "Main store: A and B are running low". */
 function byStore(low: LowStock[]): { id: string; name: string; products: string[] }[] {
   const stores = new Map<string, { id: string; name: string; products: string[] }>();
   for (const item of low) {
@@ -111,12 +111,16 @@ export function Attention({ isToday, attention, loading, error, onRetry }: Atten
     });
 
     if (waiting && waiting.count > 0) {
-      lines.push(
+      // For someone who confirms payments, these are the morning's work, so they come first; for
+      // anyone else they are only something to know, after what was rejected.
+      const line = (
         <Line key="waiting" to="/payments?status=pending" go="Open">
           {waiting.count} {waiting.count === 1 ? "payment is" : "payments are"} waiting for{" "}
           {can("payments.confirm") ? "you to confirm" : "accounts"}: <Money value={waiting.amount} />
-        </Line>,
+        </Line>
       );
+      if (can("payments.confirm")) lines.unshift(line);
+      else lines.push(line);
     }
     if (overdue && overdue.count > 0) {
       lines.push(
@@ -130,8 +134,8 @@ export function Attention({ isToday, attention, loading, error, onRetry }: Atten
       lines.push(
         // Opens on the rows the line is about: this store's stock that is running low.
         <Line key={store.id} to={`/inventory/balances?warehouse=${store.id}&low=1`} go="Open">
-          {store.name}: {listed(store.products)} {store.products.length === 1 ? "is" : "are"} below one day's
-          loading
+          {/* Why it counts as low is the API's to decide, and the stock list's LOW stamp shows it. */}
+          {store.name}: {listed(store.products)} {store.products.length === 1 ? "is" : "are"} running low
         </Line>,
       );
     }

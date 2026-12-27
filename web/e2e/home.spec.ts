@@ -129,10 +129,10 @@ test("a storekeeper's front page is the stock that moved, with no money on it", 
 
   // A van running low is the storekeeper's to act on, so they see every van's stock, but not its takings.
   const vans = page.getByRole("table", { name: "Vans, with the stock each has left" });
-  await expect(vans.getByRole("columnheader")).toHaveText(["Van", "Rep and routes", "Stock left"]);
-  // A van that has sold today shows how much of its load is left; one that has not shows since when
-  // it has been loading. Which it is depends on whether this file's sale has happened yet.
+  await expect(vans.getByRole("columnheader")).toHaveText(["Van", "Rep and routes", "Load left"]);
+  // A van that has sold today shows how much of its load is left; one that has not says when it was
+  // loaded. Which it is depends on whether this file's sale has happened yet.
   await expect(vans.getByRole("row").filter({ hasText: "Van 1" })).toContainText(
-    /\d+%|Loading since \d\d:\d\d/,
+    /\d+%|Loaded at \d\d:\d\d, no sales yet/,
   );
 });

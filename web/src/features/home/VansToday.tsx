@@ -9,7 +9,7 @@ function StockLeft({ van }: { van: VanToday }) {
   if (van.loading_since) {
     return (
       <span className="text-ink-2">
-        Loading since <When value={van.loading_since} show="time" />
+        Loaded at <When value={van.loading_since} show="time" />, no sales yet
       </span>
     );
   }
@@ -92,7 +92,8 @@ export function VansToday({ vans, loading, error, onRetry, isToday }: VansTodayP
       : []),
     {
       id: "left",
-      header: "Stock left",
+      // What is still on the van as a share of what was put on it today.
+      header: "Load left",
       align: "end",
       essential: true,
       cell: (van) => <StockLeft van={van} />,

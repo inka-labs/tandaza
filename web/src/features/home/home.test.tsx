@@ -332,7 +332,9 @@ describe("the day's total", () => {
     expect(total.queryByText("70.00")).not.toBeInTheDocument();
     expect(total.getAllByText("23 orders across 4 vans and stores").length).toBeGreaterThan(0);
     expect(total.getByText(/By this time yesterday/)).toHaveTextContent("164,200.00");
-    expect(total.getByText(/Money received today/)).toHaveTextContent("163,400.00 in 19 payments");
+    expect(total.getByText(/Payments received today/)).toHaveTextContent(
+      "Payments received today, for these orders or older ones: 163,400.00 in 19 payments.",
+    );
   });
 
   it("is left out for a day with no sales and no money in, which has nothing to add up", async () => {
@@ -398,7 +400,7 @@ describe("vans out today", () => {
     expect(low.className).toContain("bg-copy-yellow");
 
     expect(within(loading).getByText("No sales yet")).toBeInTheDocument();
-    expect(within(loading).getByText(/Loading since/)).toHaveTextContent("Loading since 14:40");
+    expect(within(loading).getByText(/Loaded at/)).toHaveTextContent("Loaded at 14:40, no sales yet");
     expect(within(first).getByRole("link", { name: "Van 1" })).toHaveAttribute(
       "href",
       "/inventory/balances?warehouse=w1",
@@ -418,7 +420,7 @@ describe("vans out today", () => {
     expect(vans.getAllByRole("columnheader").map((th) => th.textContent)).toEqual([
       "Van",
       "Rep and routes",
-      "Stock left",
+      "Load left",
     ]);
     expect(vans.queryByText("68,400.00")).not.toBeInTheDocument();
   });
@@ -460,14 +462,21 @@ describe("what needs attention", () => {
     // The number of days is the API's (45 here), never one the page knows.
     expect(attention.getByText(/3 customers have owed for over 45 days/)).toHaveTextContent("86,200.00");
     expect(attention.getByText(/Main store:/)).toHaveTextContent(
-      "Main store: Highland Tea Bags 100s and Rift Instant Coffee 50g are below one day's loading",
+      "Main store: Highland Tea Bags 100s and Rift Instant Coffee 50g are running low",
     );
   });
 
-  it("tells the person who confirms payments that they are waiting for them", async () => {
+  it("tells the person who confirms payments that they are waiting for them, first of all", async () => {
     api();
     renderPage(<Home />, { permissions: [...SUPERVISOR, "payments.confirm"] });
-    expect(await screen.findByText(/16 payments are waiting for you to confirm/)).toBeInTheDocument();
+    const waiting = await screen.findByText(/16 payments are waiting for you to confirm/);
+    const panel = within(
+      screen.getByRole("heading", { name: "Needs attention" }).closest("section") as HTMLElement,
+    );
+    // The morning's work for this person comes before what was rejected.
+    const items = panel.getAllByRole("listitem");
+    expect(items[0]).toContainElement(waiting);
+    expect(items[1]).toHaveTextContent("Payment RC-000088 was rejected");
   });
 
   it("says nothing is waiting when the API lists nothing, and leaves out what it gives as null", async () => {

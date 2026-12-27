@@ -75,7 +75,7 @@ export function DayTotals({ day, isToday }: { day: DayFigures; isToday: boolean 
             By this time yesterday <Money value={day.sold_yesterday_by_now} /> had been sold.{" "}
           </>
         ) : null}
-        Money received {isToday ? "today" : "that day"}, including for earlier sales:{" "}
+        Payments received {isToday ? "today" : "that day"}, for these orders or older ones:{" "}
         <Money value={day.payments_received} /> in {count(day.payments, "payment", "payments")}.
       </p>
     </section>
