@@ -6,6 +6,7 @@ and a rejected payment is undone by a reversing entry, so the history of every b
 """
 
 from datetime import date, datetime
+from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
 
@@ -13,6 +14,9 @@ from sqlalchemy import CheckConstraint, ForeignKey, Index, String, UniqueConstra
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from tandaza.core.models import Base, IdMixin, Money, TenantMixin, TimestampMixin, enum_column
+from tandaza.modules.customers.models import Customer
+from tandaza.modules.org.models import User
+from tandaza.modules.sales.models import Order
 
 
 class AccountEntryType(StrEnum):
@@ -40,6 +44,15 @@ class AccountEntry(IdMixin, TenantMixin, Base):
     __tablename__ = "account_entries"
     __table_args__ = (
         CheckConstraint("amount <> 0", name="amount_not_zero"),
+        # An order is invoiced once; a payment is credited once and reversed at most once.
+        UniqueConstraint(
+            "tenant_id",
+            "reference_type",
+            "reference_id",
+            "entry_type",
+            name="uq_account_entries_once_per_document",
+            info={"message": "This has already been recorded on the customer's account.", "field": None},
+        ),
         Index("ix_account_entries_balance", "tenant_id", "customer_id"),
     )
 
@@ -49,7 +62,7 @@ class AccountEntry(IdMixin, TenantMixin, Base):
     reference_type: Mapped[str] = mapped_column(String(30))  # "order" or "payment"
     reference_id: Mapped[UUID] = mapped_column(index=True)
     occurred_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
-    created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    created_by_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
@@ -65,6 +78,8 @@ class PaymentAllocation(IdMixin, TenantMixin, Base):
     payment_id: Mapped[UUID] = mapped_column(ForeignKey("payments.id", ondelete="CASCADE"), index=True)
     order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), index=True)
     amount: Mapped[Money]
+
+    order: Mapped[Order] = relationship(viewonly=True)
 
 
 class Payment(IdMixin, TenantMixin, TimestampMixin, Base):
@@ -83,9 +98,9 @@ class Payment(IdMixin, TenantMixin, TimestampMixin, Base):
     # For a post-dated cheque: the date it can be banked.
     maturity_date: Mapped[date | None]
     status: Mapped[PaymentStatus] = enum_column(PaymentStatus, default=PaymentStatus.PENDING, index=True)
-    received_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    received_by_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
     received_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
-    reviewed_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    reviewed_by_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
     reviewed_at: Mapped[datetime | None]
     review_note: Mapped[str | None] = mapped_column(String(500))
     note: Mapped[str | None] = mapped_column(String(500))
@@ -93,3 +108,13 @@ class Payment(IdMixin, TenantMixin, TimestampMixin, Base):
     allocations: Mapped[list[PaymentAllocation]] = relationship(
         order_by=PaymentAllocation.id, lazy="selectin", cascade="all, delete-orphan"
     )
+    customer: Mapped[Customer] = relationship(viewonly=True)
+    received_by: Mapped[User] = relationship(viewonly=True, foreign_keys=[received_by_id])
+    reviewed_by: Mapped[User | None] = relationship(viewonly=True, foreign_keys=[reviewed_by_id])
+
+    @property
+    def unallocated(self) -> Decimal:
+        """The part paid ahead, set against no order. Nothing of a rejected payment stays anywhere."""
+        if self.status == PaymentStatus.REJECTED:
+            return Decimal("0")
+        return self.amount - sum((a.amount for a in self.allocations), Decimal("0"))

@@ -3,9 +3,10 @@
 from uuid import UUID
 
 from sqlalchemy import ForeignKey, String, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from tandaza.core.models import Base, IdMixin, TenantMixin, TimestampMixin
+from tandaza.modules.org.models import User
 
 
 class Region(IdMixin, TenantMixin, TimestampMixin, Base):
@@ -24,6 +25,8 @@ class Territory(IdMixin, TenantMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(200))
     is_active: Mapped[bool] = mapped_column(default=True)
 
+    region: Mapped[Region] = relationship(viewonly=True)
+
 
 class Route(IdMixin, TenantMixin, TimestampMixin, Base):
     """A named round of customers, usually worked by one rep."""
@@ -35,3 +38,6 @@ class Route(IdMixin, TenantMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(200))
     assigned_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"), index=True)
     is_active: Mapped[bool] = mapped_column(default=True)
+
+    territory: Mapped[Territory] = relationship(viewonly=True)
+    assigned_user: Mapped[User | None] = relationship(viewonly=True)

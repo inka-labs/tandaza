@@ -15,6 +15,7 @@ from sqlalchemy import select
 from tandaza.core.db import get_sessionmaker, set_tenant
 from tandaza.core.errors import DomainError
 from tandaza.core.security import hash_password
+from tandaza.modules.org import sessions
 from tandaza.modules.org.models import Tenant, User
 from tandaza.modules.org.schemas import Email, Password, TenantSlug
 from tandaza.modules.org.service import create_tenant as create_tenant_service
@@ -83,7 +84,8 @@ def set_password(
         if user is None:
             typer.secho(f"No user {email} in company '{tenant}'.", fg=typer.colors.RED, err=True)
             raise typer.Exit(1)
-        user.password_hash = hash_password(password)
+        user.set_password(hash_password(password))
+        sessions.end_all_for(session, user.id)
     typer.echo(f"Password changed for {email} in '{tenant}'.")
 
 
@@ -115,6 +117,27 @@ def seed_demo(
         typer.echo(f"         {email} ({role})")
     if generated:
         typer.echo(f"Password for all of them (shown only now): {password}")
+
+
+@app.command()
+def seed_today() -> None:
+    """Bring the demo company's trading up to now: van loadings, sales and payments since its last sale.
+
+    Safe to run as often as you like; a second run only adds what has happened on the clock since.
+    """
+    from tandaza.seed_today import seed_today as seed
+
+    with get_sessionmaker()() as session, session.begin():
+        added = seed(session)
+    if added is None:
+        typer.secho("There is no demo company. Run `tandaza seed-demo` first.", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1)
+    if not any(added.values()):
+        typer.echo("The demo company is already up to date.")
+        return
+    typer.echo(
+        "Added to the demo company: " + ", ".join(f"{count} {what}" for what, count in added.items()) + "."
+    )
 
 
 @app.command()

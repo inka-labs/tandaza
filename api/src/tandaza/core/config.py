@@ -30,7 +30,11 @@ class Settings(BaseSettings):
     db_owner_password: SecretStr
 
     secret_key: SecretStr = Field(min_length=32)
-    access_token_minutes: int = Field(default=60, gt=0)
+    # Access tokens are short-lived and never stored; a sign-in is kept alive by its refresh token.
+    access_token_minutes: int = Field(default=15, gt=0)
+    refresh_token_days: int = Field(default=30, gt=0)
+    # Send the refresh cookie over HTTPS only. Off for local http; must be on wherever it is hosted.
+    cookie_secure: bool = False
 
     def _url(self, role: str, password: SecretStr) -> URL:
         return URL.create(

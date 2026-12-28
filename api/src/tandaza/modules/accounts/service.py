@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from tandaza.core.crud import get_or_404
+from tandaza.core.db import lock_on
 from tandaza.core.errors import ConflictError, NotFoundError, UnprocessableError
 from tandaza.core.permissions import Permission
 from tandaza.modules.accounts.models import (
@@ -25,6 +25,9 @@ from tandaza.modules.org.service import next_number
 from tandaza.modules.sales.models import Order, OrderStatus
 
 ZERO = Decimal("0")
+
+# An order unpaid for longer than this is overdue. The home screen counts it the same way.
+OVERDUE_AFTER_DAYS = 30
 
 
 def post_entry(
@@ -45,7 +48,7 @@ def post_entry(
         entry_type=entry_type,
         reference_type=reference_type,
         reference_id=reference_id,
-        created_by=user_id,
+        created_by_id=user_id,
     )
     if occurred_at is not None:
         entry.occurred_at = occurred_at
@@ -71,12 +74,19 @@ def create_payment(session: Session, user: User, payload: PaymentCreate) -> tupl
     The customer's balance drops straight away. Accounts then confirm the payment or reject it, and a
     rejection puts the amount back.
     """
-    if payload.id is not None and (existing := session.get(Payment, payload.id)) is not None:
-        if existing.received_by != user.id:
-            raise ConflictError("That id belongs to another payment.")
-        return existing, False
+    if payload.id is not None:
+        lock_on(session, f"payment:{payload.id}")  # a retry that overlaps the first upload waits for it
+        existing = session.get(Payment, payload.id)
+        if existing is not None:
+            if existing.received_by_id != user.id:
+                raise ConflictError("That id belongs to another payment.")
+            return existing, False
 
-    customer = get_or_404(session, Customer, payload.customer_id)
+    customer = session.get(Customer, payload.customer_id)
+    if customer is None:
+        raise UnprocessableError(
+            "That customer does not exist.", code="unknown_reference", field="customer_id"
+        )
 
     if payload.allocations:
         order_ids = [a.order_id for a in payload.allocations]
@@ -85,22 +95,27 @@ def create_payment(session: Session, user: User, payload: PaymentCreate) -> tupl
             o.id: o for o in session.scalars(select(Order).where(Order.id.in_(order_ids)).with_for_update())
         }
         paid = paid_by_order(session, order_ids)
-        for allocation in payload.allocations:
+        for index, allocation in enumerate(payload.allocations):
+            # Each problem names its line, so a form can show the message on the right row.
             order = orders.get(allocation.order_id)
             if order is None or order.customer_id != customer.id:
                 raise UnprocessableError(
-                    "allocations: one of the orders does not belong to this customer.",
+                    "That order does not belong to this customer.",
                     code="unknown_reference",
+                    field=f"allocations.{index}.order_id",
                 )
             if order.status != OrderStatus.CONFIRMED:
                 raise UnprocessableError(
-                    f"Order {order.number} is {order.status.value}, so nothing is owed on it."
+                    f"Order {order.number} is {order.status.value}, so nothing is owed on it.",
+                    code="nothing_owed",
+                    field=f"allocations.{index}.order_id",
                 )
             outstanding = order.total - paid.get(order.id, ZERO)
             if allocation.amount > outstanding:
                 raise UnprocessableError(
                     f"Order {order.number} has {outstanding} outstanding; {allocation.amount} is too much.",
                     code="over_allocated",
+                    field=f"allocations.{index}.amount",
                 )
 
     payment = Payment(
@@ -110,7 +125,7 @@ def create_payment(session: Session, user: User, payload: PaymentCreate) -> tupl
         method=payload.method,
         reference=payload.reference,
         maturity_date=payload.maturity_date,
-        received_by=user.id,
+        received_by_id=user.id,
         note=payload.note,
         allocations=[PaymentAllocation(order_id=a.order_id, amount=a.amount) for a in payload.allocations],
     )
@@ -138,7 +153,7 @@ def create_payment(session: Session, user: User, payload: PaymentCreate) -> tupl
 def get_payment_for(session: Session, user: User, payment_id: UUID) -> Payment:
     """The payment, if the user may see it: one they collected, or any with the view-all permission."""
     payment = session.get(Payment, payment_id)
-    if payment is None or (payment.received_by != user.id and not user.can(Permission.PAYMENTS_VIEW_ALL)):
+    if payment is None or (payment.received_by_id != user.id and not user.can(Permission.PAYMENTS_VIEW_ALL)):
         raise NotFoundError("Payment not found.")
     return payment
 
@@ -152,10 +167,12 @@ def review_payment(
     if payment.status == target:
         return payment
     if payment.status != PaymentStatus.PENDING:
-        raise UnprocessableError(f"Payment {payment.number} is already {payment.status.value}.")
+        raise UnprocessableError(
+            f"Payment {payment.number} is already {payment.status.value}.", code="wrong_status"
+        )
 
     payment.status = target
-    payment.reviewed_by = user.id
+    payment.reviewed_by_id = user.id
     payment.reviewed_at = datetime.now(UTC)
     payment.review_note = note
     session.flush()

@@ -5,14 +5,19 @@ payments, stock) write their routes by hand and use only the helpers.
 """
 
 import inspect
+import re
 from collections.abc import Callable, Sequence
+from datetime import date
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
+from fastapi.dependencies.models import Dependant
+from fastapi.dependencies.utils import get_validation_alias
 from pydantic import BaseModel
 from sqlalchemy import ColumnElement, Select, func, or_, select
 from sqlalchemy.orm import InstrumentedAttribute, Session
+from sqlalchemy.sql.base import ExecutableOption
 
 from tandaza.core.deps import TenantSession, require
 from tandaza.core.errors import NotFoundError, UnprocessableError
@@ -21,19 +26,24 @@ from tandaza.core.permissions import Permission
 from tandaza.core.schemas import Page
 
 Limit = Annotated[int, Query(ge=1, le=200, description="Page size")]
-Offset = Annotated[int, Query(ge=0, description="Rows to skip")]
+Offset = Annotated[int, Query(ge=0, le=10_000_000, description="Rows to skip")]
 Search = Annotated[str | None, Query(max_length=100, description="Text to search for")]
+# Calendar days in filters. The bounds only keep date arithmetic from overflowing on absurd input.
+_FIRST_DAY, _LAST_DAY = date(2000, 1, 1), date(2200, 1, 1)
+Day = Annotated[date, Query(ge=_FIRST_DAY, le=_LAST_DAY)]
+DayFilter = Annotated[date | None, Query(ge=_FIRST_DAY, le=_LAST_DAY)]
 
 
-def _label(model: type[Base]) -> str:
-    return model.__name__
+def label(model: type[Base]) -> str:
+    """A model's name as plain words: PriceList -> 'price list'."""
+    return re.sub(r"(?<!^)(?=[A-Z])", " ", model.__name__).lower()
 
 
 def get_or_404[M: Base](session: Session, model: type[M], item_id: UUID) -> M:
     """The row, if it exists in the current tenant. Other tenants' rows are invisible, so they are 404."""
     obj = session.get(model, item_id)
     if obj is None:
-        raise NotFoundError(f"{_label(model)} not found.")
+        raise NotFoundError(f"{label(model).capitalize()} not found.")
     return obj
 
 
@@ -55,7 +65,21 @@ def check_references(session: Session, model: type[Base], values: dict[str, Any]
         for fk in column.foreign_keys:
             target = targets.get(fk.column.table.name)
             if target is not None and session.get(target, value) is None:
-                raise UnprocessableError(f"{column.key}: no such {_label(target)}.", code="unknown_reference")
+                raise UnprocessableError(
+                    f"That {label(target)} does not exist.", code="unknown_reference", field=column.key
+                )
+
+
+def reject_nulls(model: type[Base], values: dict[str, Any]) -> None:
+    """Refuse an explicit null for a column the database requires.
+
+    Update schemas make every field optional so a PATCH can send just what changed, which also lets a
+    client send `"name": null`. Left alone that reaches the database as a NOT NULL failure.
+    """
+    columns = model.__table__.columns
+    for key, value in values.items():
+        if value is None and key in columns and not columns[key].nullable:
+            raise UnprocessableError("This cannot be empty.", code="invalid_request", field=key)
 
 
 def create_row[M: Base](session: Session, model: type[M], payload: BaseModel, **extra: Any) -> M:
@@ -64,19 +88,59 @@ def create_row[M: Base](session: Session, model: type[M], payload: BaseModel, **
     obj = model(**values)
     session.add(obj)
     session.flush()
-    session.refresh(obj)  # pick up values the database filled in or rounded
+    session.refresh(obj)  # pick up what the database filled in or rounded, and the related rows
     return obj
 
 
-def update_row[M: Base](session: Session, obj: M, payload: BaseModel) -> M:
-    """Apply only the fields the client sent."""
+def update_row[M: Base](
+    session: Session, obj: M, payload: BaseModel, check: Callable[[M], None] | None = None
+) -> M:
+    """Apply only the fields the client sent. `check` then sees the whole record as it would be saved,
+    for rules about how fields go together that a partial update cannot judge from its own fields."""
     values = payload.model_dump(exclude_unset=True)
+    reject_nulls(type(obj), values)
     check_references(session, type(obj), values)
     for key, value in values.items():
         setattr(obj, key, value)
+    if check is not None:
+        check(obj)
     session.flush()
     session.refresh(obj)
     return obj
+
+
+def known_query_only(request: Request) -> None:
+    """Refuse query parameters the route does not declare.
+
+    Without this a misspelt filter (`?is_actve=false`) is ignored and the caller gets the whole list
+    back, believing it was filtered.
+    """
+    route = request.scope.get("route")
+    dependant = getattr(route, "dependant", None)
+    if not isinstance(dependant, Dependant):
+        return
+    known = _QUERY_NAMES.get(id(route))
+    if known is None:
+        known = _QUERY_NAMES[id(route)] = _declared_query_names(dependant)
+    for name in request.query_params:
+        if name not in known:
+            raise UnprocessableError(
+                "This is not a parameter this request accepts.", code="unknown_parameter", field=name
+            )
+
+
+_QUERY_NAMES: dict[int, frozenset[str]] = {}
+
+
+def _declared_query_names(dependant: Dependant) -> frozenset[str]:
+    """Every query parameter a route reads, including those read by its dependencies."""
+    names: set[str] = set()
+    pending = [dependant]
+    while pending:
+        current = pending.pop()
+        names.update(get_validation_alias(param) for param in current.query_params)
+        pending.extend(current.dependencies)
+    return frozenset(names)
 
 
 def paginate[T](session: Session, stmt: Select[T], limit: int, offset: int) -> Page[T]:
@@ -95,8 +159,10 @@ def paginate_rows[S: BaseModel](
 
 
 def search_filter(columns: Sequence[InstrumentedAttribute[Any]], q: str) -> ColumnElement[bool]:
-    pattern = f"%{q.replace('%', r'\%').replace('_', r'\_')}%"
-    return or_(*(c.ilike(pattern) for c in columns))
+    """Rows where any of `columns` contains `q`, ignoring case. What the user typed is matched
+    literally: a %, _ or backslash in it is not a wildcard."""
+    escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return or_(*(c.ilike(f"%{escaped}%", escape="\\") for c in columns))
 
 
 def _expose_filters(func: Callable[..., Any], filters: Sequence[InstrumentedAttribute[Any]]) -> None:
@@ -131,6 +197,8 @@ def crud_routes[M: Base](
     search: Sequence[InstrumentedAttribute[Any]] = (),
     order_by: InstrumentedAttribute[Any],
     filters: Sequence[InstrumentedAttribute[Any]] = (),
+    load: Sequence[ExecutableOption] = (),
+    check: Callable[[M], None] | None = None,
 ) -> None:
     """Add list, create, read and update routes for `model` under `path`.
 
@@ -139,12 +207,17 @@ def crud_routes[M: Base](
 
     `filters` are id or flag columns a client may filter the list by, e.g. `?region_id=...`. There is
     no delete: rows other records point at are switched off with `is_active` instead.
+
+    `load` names the related rows the read schema embeds (a route's territory, a customer's category),
+    so a list fetches them in a few queries instead of one per row.
+
+    `check` is run on a record after an update is applied and before it is saved; see `update_row`.
     """
 
     def list_items(
         session: TenantSession, q: Search = None, limit: Limit = 50, offset: Offset = 0, **params: Any
     ) -> Any:
-        stmt = select(model).order_by(order_by)
+        stmt = select(model).options(*load).order_by(order_by, model.__table__.c.id)
         if q and search:
             stmt = stmt.where(search_filter(search, q))
         for key, value in params.items():
@@ -161,7 +234,7 @@ def crud_routes[M: Base](
         return get_or_404(session, model, item_id)
 
     def update_item(item_id: UUID, payload: update, session: TenantSession) -> Any:  # type: ignore[valid-type]
-        return update_row(session, get_or_404(session, model, item_id), payload)
+        return update_row(session, get_or_404(session, model, item_id), payload, check)
 
     page_model: Any = Page[read]  # type: ignore[valid-type]
     router.add_api_route(

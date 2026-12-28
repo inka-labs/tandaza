@@ -82,10 +82,13 @@ STAFF = [
 ]
 
 
-def seed_demo(session: Session, password: str) -> dict[str, int]:
-    """Create the demo company. Every demo user gets `password`. Returns what was created."""
+def seed_demo(session: Session, password: str, *, now: datetime | None = None) -> dict[str, int]:
+    """Create the demo company. Every demo user gets `password`. Returns what was created.
+
+    Its two weeks of history end the day before `now`, which is the present unless a test says otherwise.
+    """
     rng = random.Random(2026)  # noqa: S311  (demo data, not security)
-    now = datetime.now(UTC)
+    now = now or datetime.now(UTC)
 
     create_tenant(
         session,
@@ -191,6 +194,8 @@ def seed_demo(session: Session, password: str) -> dict[str, int]:
         quantities={product.id: 150 * carton.factor for product, _, carton in packs},
         entry_type=StockEntryType.RECEIPT,
         user_id=keeper.id,
+        reference_type="manual",
+        reference_id=uuid.uuid7(),
         note="Opening delivery",
         occurred_at=now - timedelta(days=14),
     )

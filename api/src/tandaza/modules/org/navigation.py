@@ -16,10 +16,11 @@ class _Item:
     key: str
     label: str
     path: str
-    permission: P
+    permission: P | None  # None: every signed-in user
 
 
 _MENU: list[tuple[str, str, list[_Item]]] = [
+    ("today", "Today", [_Item("today", "Today", "/", None)]),
     (
         "sales",
         "Sales",
@@ -44,7 +45,7 @@ _MENU: list[tuple[str, str, list[_Item]]] = [
             _Item("stock_balances", "Stock on hand", "/inventory/balances", P.INVENTORY_VIEW),
             _Item("stock_movement", "Stock movement", "/inventory/movement", P.INVENTORY_VIEW),
             _Item("stock_statement", "Stock statement", "/inventory/entries", P.INVENTORY_VIEW),
-            _Item("warehouses", "Warehouses and vans", "/inventory/warehouses", P.INVENTORY_MANAGE),
+            _Item("warehouses", "Warehouses and vans", "/inventory/warehouses", P.INVENTORY_VIEW),
         ],
     ),
     (
@@ -65,7 +66,7 @@ _MENU: list[tuple[str, str, list[_Item]]] = [
         "Settings",
         [
             _Item("users", "Users", "/settings/users", P.USERS_VIEW),
-            _Item("roles", "Roles", "/settings/roles", P.ROLES_MANAGE),
+            _Item("roles", "Roles", "/settings/roles", P.USERS_VIEW),
         ],
     ),
 ]
@@ -74,7 +75,11 @@ _MENU: list[tuple[str, str, list[_Item]]] = [
 def navigation_for(user: User) -> list[NavSection]:
     sections = []
     for key, label, items in _MENU:
-        allowed = [NavItem(key=i.key, label=i.label, path=i.path) for i in items if user.can(i.permission)]
+        allowed = [
+            NavItem(key=i.key, label=i.label, path=i.path)
+            for i in items
+            if i.permission is None or user.can(i.permission)
+        ]
         if allowed:
             sections.append(NavSection(key=key, label=label, items=allowed))
     return sections

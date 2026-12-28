@@ -6,10 +6,22 @@ carton is rarely priced at exactly 24 packets.
 """
 
 from decimal import Decimal
+from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Numeric, String, UniqueConstraint, text
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import (
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    Numeric,
+    String,
+    UniqueConstraint,
+    column,
+    exists,
+    table,
+    text,
+)
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
 from tandaza.core.models import Base, IdMixin, Money, TenantMixin, TimestampMixin
 
@@ -37,6 +49,22 @@ class ProductUnit(IdMixin, TenantMixin, Base):
     name: Mapped[str] = mapped_column(String(50))
     factor: Mapped[Decimal] = mapped_column(Numeric(12, 3))
 
+    if TYPE_CHECKING:
+        # Set just below the class; declared here only so the type checker knows it.
+        sold: Mapped[bool]
+
+    @property
+    def is_base(self) -> bool:
+        """The pack stock is counted in: the one that holds exactly one."""
+        return self.factor == 1
+
+
+# Whether any order has ever used the pack, read with the pack itself so that no caller can forget to
+# ask. Once sold, a pack's size cannot change and it cannot be removed. The order lines' table is named
+# here by hand, because the sales module's models import this one and cannot be imported back.
+_order_lines = table("order_lines", column("product_unit_id"))
+ProductUnit.sold = column_property(exists().where(_order_lines.c.product_unit_id == ProductUnit.id))
+
 
 class Product(IdMixin, TenantMixin, TimestampMixin, Base):
     __tablename__ = "products"
@@ -52,6 +80,7 @@ class Product(IdMixin, TenantMixin, TimestampMixin, Base):
     units: Mapped[list[ProductUnit]] = relationship(
         order_by=ProductUnit.factor, lazy="selectin", cascade="all, delete-orphan"
     )
+    category: Mapped[ProductCategory | None] = relationship(viewonly=True)
 
 
 class PriceList(IdMixin, TenantMixin, TimestampMixin, Base):

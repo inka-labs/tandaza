@@ -1,0 +1,168 @@
+// Adding a product with its packs. A product always has a base pack (the smallest amount it is sold
+// in, which stock is counted in), so the form opens with one.
+
+import { useFieldArray, useForm } from "react-hook-form";
+import { useNavigate } from "react-router";
+import { useCreateProduct, useListProductCategories } from "@/api/generated/endpoints/catalog/catalog";
+import { orNull, useCan } from "@/lib";
+import {
+  Button,
+  DecimalInput,
+  Field,
+  Form,
+  FormActions,
+  FormSection,
+  LinkButton,
+  NoAccessPage,
+  notify,
+  Page,
+  Panel,
+  Problem,
+  Select,
+  TextInput,
+} from "@/ui";
+
+const LIST = { to: "/catalog/products", label: "Products" };
+
+interface Values {
+  sku: string;
+  name: string;
+  category_id: string;
+  tax_rate: string;
+  units: { name: string; factor: string }[];
+}
+
+const EMPTY: Values = {
+  sku: "",
+  name: "",
+  category_id: "",
+  tax_rate: "",
+  units: [{ name: "Packet", factor: "1" }],
+};
+
+export function ProductFormPage() {
+  const can = useCan();
+  const navigate = useNavigate();
+  const allowed = can("catalog.manage");
+
+  const categories = useListProductCategories(
+    { is_active: true, limit: 200 },
+    { query: { enabled: allowed } },
+  );
+  const create = useCreateProduct();
+  const form = useForm<Values>({ defaultValues: EMPTY });
+  const units = useFieldArray({ control: form.control, name: "units" });
+
+  if (!allowed) return <NoAccessPage />;
+
+  function save(values: Values) {
+    create.mutate(
+      {
+        data: {
+          sku: values.sku.trim(),
+          name: values.name.trim(),
+          category_id: orNull(values.category_id ?? ""),
+          // Left empty, the API puts the usual rate.
+          ...(orNull(values.tax_rate) ? { tax_rate: values.tax_rate.trim() } : {}),
+          units: values.units.map((unit) => ({ name: unit.name.trim(), factor: unit.factor.trim() })),
+        },
+      },
+      {
+        onSuccess: (created) => {
+          notify.done("Product added");
+          void navigate(`/catalog/products/${created.id}`);
+        },
+      },
+    );
+  }
+
+  return (
+    <Page title="Add product" width="form" back={LIST}>
+      <Form error={create.error} onSubmit={form.handleSubmit(save)}>
+        <Panel>
+          <FormSection title="Details" columns={2}>
+            <Field label="SKU" name="sku" hint="Your own code for this product" required>
+              <TextInput {...form.register("sku")} autoComplete="off" autoCapitalize="characters" />
+            </Field>
+            <Field label="Name" name="name" required>
+              <TextInput {...form.register("name")} autoComplete="off" />
+            </Field>
+            <Field label="Category" name="category_id">
+              <Select {...form.register("category_id")} disabled={categories.isPending}>
+                <option value="">No category</option>
+                {categories.data?.items.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field
+              label="Tax rate (%)"
+              name="tax_rate"
+              hint="Percent. Leave empty for the usual rate. Prices on price lists are before tax."
+            >
+              <DecimalInput {...form.register("tax_rate")} />
+            </Field>
+            {categories.error ? (
+              <Problem
+                small
+                className="sm:col-span-2"
+                what="The categories could not be loaded."
+                error={categories.error}
+                onRetry={() => void categories.refetch()}
+              />
+            ) : null}
+          </FormSection>
+
+          <FormSection
+            title="Packs"
+            description="Stock is counted in the smallest pack. Each other pack holds a number of it."
+          >
+            <div className="flex flex-col gap-5">
+              {units.fields.map((unit, index) => (
+                <div key={unit.id} className="grid items-start gap-x-6 gap-y-3 sm:grid-cols-2">
+                  <Field label="Pack name" name={`units.${index}.name`} required>
+                    <TextInput {...form.register(`units.${index}.name`)} autoComplete="off" />
+                  </Field>
+                  <Field
+                    label="Holds"
+                    name={`units.${index}.factor`}
+                    hint={index === 0 ? "Write 1 for the smallest pack." : undefined}
+                    required
+                  >
+                    <DecimalInput {...form.register(`units.${index}.factor`)} />
+                  </Field>
+                  {index > 0 ? (
+                    <Button
+                      variant="quiet"
+                      className="justify-self-start sm:col-span-2"
+                      about={`pack ${index + 1}`}
+                      onClick={() => units.remove(index)}
+                    >
+                      Remove
+                    </Button>
+                  ) : null}
+                </div>
+              ))}
+              <div>
+                <Button variant="secondary" onClick={() => units.append({ name: "", factor: "" })}>
+                  Add another pack
+                </Button>
+              </div>
+            </div>
+          </FormSection>
+        </Panel>
+
+        <FormActions>
+          <Button type="submit" variant="primary" loading={create.isPending}>
+            Add product
+          </Button>
+          <LinkButton to={LIST.to} variant="quiet">
+            Cancel
+          </LinkButton>
+        </FormActions>
+      </Form>
+    </Page>
+  );
+}
